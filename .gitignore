@@ -1,0 +1,167 @@
+# ──────────────────────────────────────────────────────────────
+# Financer — public repository ignore rules
+# If a file could contain real money data, secrets or local state,
+# it belongs in this file. When in doubt, leave it out of Git.
+# ──────────────────────────────────────────────────────────────
+
+# Dependencies & package-manager state
+node_modules/
+.pnpm-store/
+.yarn/
+.yarnrc.yml
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build output & tooling caches
+dist/
+dist-ssr/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+.turbo/
+.cache/
+.eslintcache
+.oxlintcache
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+secrets/
+credentials/
+*.secret
+*.secrets
+
+# Database files, local clusters & dumps
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.duckdb
+*.mdb
+*.accdb
+*.dump
+*.sql.gz
+*.backup
+postgres-data/
+pgdata/
+pg_data/
+database-data/
+.local-db/
+prisma/dev.db*
+
+# Backups & local archives
+backups/
+backup/
+*.bak
+*.old
+*.orig
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.tgz
+
+# Private financial records (never place real data in this repo)
+private/
+personal/
+finance-data/
+financial-data/
+financial-exports/
+exports/
+statements/
+receipts/
+invoices/
+tax-documents/
+transactions.local.*
+balances.local.*
+*.private.*
+*.local.json
+*.local.csv
+*.local.xlsx
+*.bank-statement.*
+*.financial-report.*
+bank-statements/
+account-statements/
+
+# User uploads & local media
+uploads/
+private-uploads/
+user-uploads/
+private-screenshots/
+sensitive-screenshots/
+*.private.png
+*.private.jpg
+*.private.jpeg
+*.private.webp
+
+# Logs & crash reports
+logs/
+*.log
+*.pid
+*.err
+npm-debug.log*
+crash-dumps/
+*.hprof
+
+# Local configuration & machine-specific settings
+*.local
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.code-workspace
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Test / browser artifacts
+playwright-report/
+test-results/
+blob-report/
+.playwright/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+
+# Generated financial PDFs & reports (output folders)
+generated-reports/
+report-output/
+reports/
+pdf-output/
+*.financial-report.pdf
+*.monthly-report.pdf
+*.statement.pdf
