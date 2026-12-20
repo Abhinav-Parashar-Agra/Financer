@@ -32,7 +32,9 @@ Financer is built in small, reviewable milestones. Each milestone must keep the 
 - No dark theme implementation, multi-currency conversion, recurring transactions or bank sync.
 - No Three.js dependency; visual depth is CSS/SVG.
 
-## Milestone 2 — Day 2 recommendation: Local backend and data model
+## Milestone 2 — Day 2: Local backend and data model (completed as backend foundation; frontend wiring on Day 3)
+
+> Status: the backend foundation (Express/TypeScript API, PostgreSQL + Prisma schema/migrations, fictional seed, authoritative financial engines, idempotency, security baseline, tests and documentation) was implemented in `backend/` and documented in README, `docs/ARCHITECTURE.md` §13, `docs/DATABASE_SCHEMA.md`, `docs/API_CONTRACT.md`, `docs/FINANCIAL_RULES.md` §12, `docs/SECURITY.md` and `docs/FAILURE_HANDLING.md`. Google OAuth was intentionally not implemented; the Day 2 server entrypoint returns `401` on protected routes until Day 4. The original Day 1 recommendation is preserved below for reference.
 
 **Goal:** make the financial rules authoritative on a local backend before adding authentication on top.
 

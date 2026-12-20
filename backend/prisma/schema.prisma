@@ -1,0 +1,402 @@
+// FINANCER — PostgreSQL schema (Prisma ORM 7)
+//
+// Data-integrity rules encoded here or in the hand-reviewed migration:
+// - Money is BIGINT integer paise everywhere. No floating point columns.
+// - Every owned row carries user_id; owner-scoped relations use composite
+//   (id, user_id) foreign keys so one user can never reference another
+//   user's account, period, category, goal or transaction.
+// - Financial history is never hard-deleted: transactions are REVERSED by a
+//   REVERSAL entry, wishlist dreams are archived. All FKs are RESTRICT.
+// - Additional CHECK constraints, partial unique indexes and the period
+//   no-overlap exclusion constraint live in prisma/migrations.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountType {
+  BANK
+  SAVINGS_DREAM
+  SAVINGS_BIG
+  SAVINGS_EMERGENCY
+}
+
+enum AccountStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum PeriodStatus {
+  OPEN
+  CLOSED
+}
+
+enum CategoryKind {
+  EXPENSE
+  INCOME
+  TRANSFER
+}
+
+enum TransactionType {
+  CREDIT
+  DEBIT
+  TRANSFER
+}
+
+enum TransactionStatus {
+  POSTED
+  REVERSED
+  REVERSAL
+}
+
+enum TransferDirection {
+  TO_SAVINGS
+  FROM_SAVINGS
+}
+
+enum SavingsBucket {
+  DREAM
+  BIG
+  EMERGENCY
+}
+
+enum SavingsGoalStatus {
+  ACTIVE
+  ACHIEVED
+  ARCHIVED
+}
+
+enum ContributionKind {
+  CONTRIBUTION
+  WITHDRAWAL
+}
+
+enum WishlistPurchaseStatus {
+  SAVING
+  READY
+  PURCHASED
+}
+
+enum WishlistArtwork {
+  HEADPHONES
+  KEYBOARD
+  CAMERA
+  EARBUDS
+  LAMP
+  SNEAKERS
+  GENERIC
+}
+
+enum IdempotencyStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+model User {
+  id            String   @id @default(uuid()) @db.Uuid
+  googleSubject String?  @unique @map("google_subject")
+  email         String   @unique @db.VarChar(320)
+  fullName      String   @map("full_name") @db.VarChar(120)
+  college       String?  @db.VarChar(160)
+  course        String?  @db.VarChar(160)
+  currency      String   @default("INR") @db.VarChar(3)
+  timezone      String   @default("Asia/Kolkata") @db.VarChar(64)
+  budgetAlerts  Boolean  @default(true) @map("budget_alerts")
+  goalMilestones Boolean @default(true) @map("goal_milestones")
+  reduceMotion  Boolean  @default(false) @map("reduce_motion")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  accounts           FinancialAccount[]
+  periods            FinancialPeriod[]
+  categories         TransactionCategory[]
+  transactions       Transaction[]
+  budgets            Budget[]
+  savingsGoals       SavingsGoal[]
+  contributions      SavingsContribution[]
+  transfers          InternalTransfer[]
+  wishlistItems      WishlistItem[]
+  auditEvents        AuditEvent[]
+  idempotencyRecords IdempotencyRecord[]
+
+  @@map("users")
+}
+
+model FinancialAccount {
+  id               String        @id @default(uuid()) @db.Uuid
+  userId           String        @map("user_id") @db.Uuid
+  name             String        @db.VarChar(120)
+  type             AccountType
+  status           AccountStatus @default(ACTIVE)
+  currency         String        @default("INR") @db.VarChar(3)
+  institutionLabel String?       @map("institution_label") @db.VarChar(160)
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  user               User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  savingsGoal        SavingsGoal?
+  transactions       Transaction[]          @relation("TransactionAccount")
+  outgoingTransfers  InternalTransfer[]     @relation("TransferFromAccount")
+  incomingTransfers  InternalTransfer[]     @relation("TransferToAccount")
+  contributions      SavingsContribution[]
+
+  @@unique([id, userId])
+  @@index([userId, type])
+  @@map("financial_accounts")
+}
+
+model FinancialPeriod {
+  id                       String       @id @default(uuid()) @db.Uuid
+  userId                   String       @map("user_id") @db.Uuid
+  periodKey                String       @map("period_key") @db.VarChar(7)
+  startDate                DateTime     @map("start_date") @db.Date
+  endDate                  DateTime     @map("end_date") @db.Date
+  openingBankBalancePaise  BigInt       @map("opening_bank_balance_paise")
+  status                   PeriodStatus @default(OPEN)
+  closedAt                 DateTime?    @map("closed_at")
+  createdAt                DateTime     @default(now()) @map("created_at")
+  updatedAt                DateTime     @updatedAt @map("updated_at")
+
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  transactions  Transaction[]
+  budgets       Budget[]
+  contributions SavingsContribution[]
+  transfers     InternalTransfer[]
+
+  @@unique([userId, periodKey])
+  @@unique([userId, startDate])
+  @@unique([id, userId])
+  @@index([userId, status])
+  @@map("financial_periods")
+}
+
+model TransactionCategory {
+  id        String       @id @default(uuid()) @db.Uuid
+  userId    String       @map("user_id") @db.Uuid
+  slug      String       @db.VarChar(40)
+  name      String       @db.VarChar(60)
+  kind      CategoryKind
+  isSystem  Boolean      @default(false) @map("is_system")
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@unique([userId, slug])
+  @@unique([id, userId])
+  @@index([userId, kind])
+  @@map("transaction_categories")
+}
+
+model Transaction {
+  id                    String            @id @default(uuid()) @db.Uuid
+  userId                String            @map("user_id") @db.Uuid
+  accountId             String            @map("account_id") @db.Uuid
+  periodId              String            @map("period_id") @db.Uuid
+  categoryId            String            @map("category_id") @db.Uuid
+  type                  TransactionType
+  status                TransactionStatus @default(POSTED)
+  amountPaise           BigInt            @map("amount_paise")
+  description           String            @db.VarChar(240)
+  counterparty          String            @db.VarChar(120)
+  transactionDate       DateTime          @map("transaction_date") @db.Date
+  transferDirection     TransferDirection? @map("transfer_direction")
+  reversalOfId          String?           @unique @map("reversal_of_id") @db.Uuid
+  correctsTransactionId String?           @unique @map("corrects_transaction_id") @db.Uuid
+  idempotencyKey        String?           @map("idempotency_key") @db.VarChar(128)
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  user     User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  account  FinancialAccount    @relation("TransactionAccount", fields: [accountId, userId], references: [id, userId], onDelete: Restrict)
+  period   FinancialPeriod     @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
+  category TransactionCategory @relation(fields: [categoryId, userId], references: [id, userId], onDelete: Restrict)
+
+  reversalOf          Transaction? @relation("TransactionReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal            Transaction? @relation("TransactionReversal")
+  correctsTransaction Transaction? @relation("TransactionCorrection", fields: [correctsTransactionId], references: [id], onDelete: Restrict)
+  correctedTransaction Transaction? @relation("TransactionCorrection")
+
+  internalTransfer InternalTransfer?
+  contribution     SavingsContribution?
+
+  @@unique([id, userId])
+  @@index([userId, periodId, status])
+  @@index([userId, transactionDate])
+  @@index([userId, categoryId, status])
+  @@index([userId, type, status])
+  @@index([userId, idempotencyKey])
+  @@map("transactions")
+}
+
+model Budget {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  periodId   String   @map("period_id") @db.Uuid
+  categoryId String   @map("category_id") @db.Uuid
+  limitPaise BigInt   @map("limit_paise")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user     User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  period   FinancialPeriod     @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
+  category TransactionCategory @relation(fields: [categoryId, userId], references: [id, userId], onDelete: Restrict)
+
+  @@unique([userId, periodId, categoryId])
+  @@unique([id, userId])
+  @@index([userId, periodId])
+  @@map("budgets")
+}
+
+model SavingsGoal {
+  id                String            @id @default(uuid()) @db.Uuid
+  userId            String            @map("user_id") @db.Uuid
+  accountId         String            @unique @map("account_id") @db.Uuid
+  bucket            SavingsBucket
+  title             String            @db.VarChar(80)
+  targetAmountPaise BigInt?           @map("target_amount_paise")
+  status            SavingsGoalStatus @default(ACTIVE)
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  account       FinancialAccount      @relation(fields: [accountId, userId], references: [id, userId], onDelete: Restrict)
+  wishlistItem  WishlistItem?
+  contributions SavingsContribution[]
+  transfers     InternalTransfer[]
+
+  @@unique([id, userId])
+  @@unique([accountId, userId])
+  @@unique([id, accountId, userId])
+  @@index([userId, bucket])
+  @@map("savings_goals")
+}
+
+model WishlistItem {
+  id             String                 @id @db.Uuid
+  userId         String                 @map("user_id") @db.Uuid
+  goalId         String                 @unique @map("goal_id") @db.Uuid
+  name           String                 @db.VarChar(80)
+  pricePaise     BigInt                 @map("price_paise")
+  productUrl     String?                @map("product_url") @db.VarChar(2048)
+  artwork        WishlistArtwork        @default(GENERIC)
+  purchaseStatus WishlistPurchaseStatus @default(SAVING) @map("purchase_status")
+  purchasedAt    DateTime?              @map("purchased_at")
+  archivedAt     DateTime?              @map("archived_at")
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+
+  user User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  goal SavingsGoal @relation(fields: [goalId, userId], references: [id, userId], onDelete: Restrict)
+
+  @@unique([id, userId])
+  @@unique([goalId, userId])
+  @@index([userId, archivedAt])
+  @@map("wishlist_items")
+}
+
+model SavingsContribution {
+  id               String           @id @default(uuid()) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  accountId        String           @map("account_id") @db.Uuid
+  goalId           String           @map("goal_id") @db.Uuid
+  periodId         String           @map("period_id") @db.Uuid
+  transactionId    String           @unique @map("transaction_id") @db.Uuid
+  kind             ContributionKind
+  amountPaise      BigInt           @map("amount_paise")
+  contributionDate DateTime         @map("contribution_date") @db.Date
+  note             String           @db.VarChar(240)
+  createdAt        DateTime         @default(now()) @map("created_at")
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  account          FinancialAccount  @relation(fields: [accountId, userId], references: [id, userId], onDelete: Restrict)
+  goal             SavingsGoal       @relation(fields: [goalId, accountId, userId], references: [id, accountId, userId], onDelete: Restrict)
+  period           FinancialPeriod   @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
+  transaction      Transaction       @relation(fields: [transactionId, userId], references: [id, userId], onDelete: Restrict)
+  internalTransfer InternalTransfer?
+
+  @@unique([id, userId])
+  @@unique([transactionId, userId])
+  @@index([userId, goalId, contributionDate])
+  @@index([userId, periodId])
+  @@index([userId, accountId])
+  @@map("savings_contributions")
+}
+
+model InternalTransfer {
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               String    @map("user_id") @db.Uuid
+  transactionId        String    @unique @map("transaction_id") @db.Uuid
+  contributionId       String    @unique @map("contribution_id") @db.Uuid
+  periodId             String    @map("period_id") @db.Uuid
+  goalId               String    @map("goal_id") @db.Uuid
+  fromAccountId        String    @map("from_account_id") @db.Uuid
+  toAccountId          String    @map("to_account_id") @db.Uuid
+  amountPaise          BigInt    @map("amount_paise")
+  transferDate         DateTime  @map("transfer_date") @db.Date
+  reversalOfTransferId String?   @unique @map("reversal_of_transfer_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at")
+
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  transaction          Transaction         @relation(fields: [transactionId, userId], references: [id, userId], onDelete: Restrict)
+  contribution         SavingsContribution @relation(fields: [contributionId, userId], references: [id, userId], onDelete: Restrict)
+  period               FinancialPeriod     @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
+  goal                 SavingsGoal         @relation(fields: [goalId, userId], references: [id, userId], onDelete: Restrict)
+  fromAccount          FinancialAccount    @relation("TransferFromAccount", fields: [fromAccountId, userId], references: [id, userId], onDelete: Restrict)
+  toAccount            FinancialAccount    @relation("TransferToAccount", fields: [toAccountId, userId], references: [id, userId], onDelete: Restrict)
+  reversalOfTransfer   InternalTransfer?   @relation("TransferReversal", fields: [reversalOfTransferId], references: [id], onDelete: Restrict)
+  reversedByTransfer   InternalTransfer?   @relation("TransferReversal")
+
+  @@unique([id, userId])
+  @@unique([transactionId, userId])
+  @@unique([contributionId, userId])
+  @@index([userId, transferDate])
+  @@index([userId, periodId])
+  @@index([userId, goalId])
+  @@map("internal_transfers")
+}
+
+model AuditEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  action     String   @db.VarChar(64)
+  entityType String   @map("entity_type") @db.VarChar(40)
+  entityId   String   @map("entity_id") @db.Uuid
+  metadata   Json?
+  requestId  String?  @map("request_id") @db.VarChar(64)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([userId, entityType, entityId])
+  @@map("audit_events")
+}
+
+model IdempotencyRecord {
+  id             String            @id @default(uuid()) @db.Uuid
+  userId         String            @map("user_id") @db.Uuid
+  scope          String            @db.VarChar(100)
+  key            String            @db.VarChar(128)
+  requestHash    String            @map("request_hash") @db.VarChar(64)
+  status         IdempotencyStatus @default(IN_PROGRESS)
+  responseStatus Int?              @map("response_status")
+  responseBody   Json?             @map("response_body")
+  resourceId     String?           @map("resource_id") @db.VarChar(64)
+  createdAt      DateTime          @default(now()) @map("created_at")
+  completedAt    DateTime?         @map("completed_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, scope, key])
+  @@index([userId, createdAt])
+  @@map("idempotency_records")
+}

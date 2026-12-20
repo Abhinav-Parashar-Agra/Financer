@@ -1,0 +1,1615 @@
+openapi: 3.0.3
+info:
+  title: FINANCER Backend API
+  version: 0.1.0
+  description: |
+    Versioned REST contract for the FINANCER local backend (Day 2 foundation).
+
+    **Money** — all monetary values are decimal strings with up to two decimal
+    places on input (for example `"1250.50"`) and canonical decimal strings with
+    exactly two decimal places on output. Values are stored and calculated as
+    BIGINT integer paise; JavaScript floating point is never used for money.
+
+    **Authentication** — Google OAuth is scheduled for Day 4. This specification
+    reserves the `sessionCookie` security scheme (HTTP-only, SameSite cookie set
+    by the future OAuth callback). Until Day 4 the production server wires an
+    explicit "no identity" resolver, so every protected route returns `401
+    UNAUTHENTICATED`. Tests inject identity through a test-only resolver; no
+    production route accepts a userId as proof of identity.
+
+    **Idempotency** — financial write routes require an `Idempotency-Key` header
+    (8–128 chars `[A-Za-z0-9._:-]`). Repeating the same key with the same body
+    replays the stored response (`Idempotent-Replayed: true`) without creating a
+    second record. Reusing a key with a different body returns `409
+    IDEMPOTENCY_KEY_REUSED`.
+
+    **Envelopes** — success responses are `{ success: true, data, meta }`;
+    errors are `{ success: false, error: { code, message, requestId, details? } }`.
+    Every response carries an `X-Request-Id` header and `Cache-Control: no-store`.
+servers:
+  - url: http://127.0.0.1:3001/api/v1
+    description: Local backend (loopback only by default)
+security:
+  - sessionCookie: []
+tags:
+  - name: Health
+  - name: Profile
+  - name: Dashboard
+  - name: Accounts
+  - name: Transactions
+  - name: Financial Periods
+  - name: Budgets
+  - name: Savings
+  - name: Wishlist
+  - name: Analytics
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness probe (does not touch PostgreSQL)
+      security: []
+      responses:
+        '200':
+          description: Server process is alive
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [status, service, version, uptimeSeconds, timestamp]
+                        properties:
+                          status: { type: string, example: ok }
+                          service: { type: string, example: financer-backend }
+                          version: { type: string, example: 0.1.0 }
+                          uptimeSeconds: { type: integer, example: 42 }
+                          timestamp: { type: string, format: date-time }
+  /ready:
+    get:
+      tags: [Health]
+      summary: Readiness probe (PostgreSQL reachable and schema migrated)
+      security: []
+      responses:
+        '200':
+          description: Backend and database are operational
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          status: { type: string, example: ready }
+                          database:
+                            type: object
+                            properties:
+                              status: { type: string, example: up }
+                              latencyMs: { type: integer, example: 3 }
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /me:
+    get:
+      tags: [Profile]
+      summary: Get the authenticated user's profile and preferences
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Profile]
+      summary: Update profile fields, timezone or notification preferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdateRequest' }
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /dashboard/summary:
+    get:
+      tags: [Dashboard]
+      summary: Aggregated dashboard data for a financial period
+      description: Defaults to the period containing today in the user's timezone, otherwise the latest period.
+      parameters:
+        - $ref: '#/components/parameters/PeriodIdQuery'
+        - $ref: '#/components/parameters/PeriodKeyQuery'
+      responses:
+        '200':
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DashboardSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /accounts:
+    get:
+      tags: [Accounts]
+      summary: List owned financial accounts with derived balances
+      responses:
+        '200':
+          description: Accounts
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/Account' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /accounts/{id}:
+    get:
+      tags: [Accounts]
+      summary: Get one owned account
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Account
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /transactions:
+    get:
+      tags: [Transactions]
+      summary: List transactions with filters, search, deterministic sorting and pagination
+      description: |
+        By default only POSTED rows are returned. Use `status=all` or
+        `status=reversed|reversal` for the audit trail. `totals` summarizes the
+        filtered rows. Search is a literal, case-insensitive substring match on
+        description and counterparty.
+      parameters:
+        - $ref: '#/components/parameters/PeriodIdQuery'
+        - $ref: '#/components/parameters/PeriodKeyQuery'
+        - name: type
+          in: query
+          schema: { type: string, enum: [credit, debit, transfer] }
+        - name: category
+          in: query
+          schema: { type: string, example: zomato }
+        - name: status
+          in: query
+          schema: { type: string, enum: [posted, reversed, reversal, all], default: posted }
+        - name: search
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: dateFrom
+          in: query
+          schema: { type: string, format: date }
+        - name: dateTo
+          in: query
+          schema: { type: string, format: date }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [date_desc, date_asc, amount_desc, amount_asc], default: date_desc }
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+      responses:
+        '200':
+          description: Page of transactions with filtered totals
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/Transaction' }
+                          totals: { $ref: '#/components/schemas/TransactionTotals' }
+                      meta:
+                        allOf:
+                          - $ref: '#/components/schemas/Meta'
+                          - type: object
+                            properties:
+                              pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Transactions]
+      summary: Record a credit or debit (over-budget and overdraft entries are accepted and flagged)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionCreateRequest' }
+      responses:
+        '201':
+          description: Transaction recorded with authoritative budget and bank balance state
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TransactionCreateResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /transactions/{id}:
+    get:
+      tags: [Transactions]
+      summary: Get one transaction (including reversed or reversal rows)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Transaction
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Transaction' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Transactions]
+      summary: Update allowed metadata (description, counterparty, category) on a posted credit/debit in an open period
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionUpdateRequest' }
+      responses:
+        '200':
+          description: Updated transaction and resulting budget state (debits only)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          transaction: { $ref: '#/components/schemas/Transaction' }
+                          budget: { allOf: [{ $ref: '#/components/schemas/Budget' }], nullable: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /transactions/{id}/reverse:
+    post:
+      tags: [Transactions]
+      summary: Reverse a posted transaction (audited; also permitted for closed periods)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionReverseRequest' }
+      responses:
+        '200':
+          description: Original marked REVERSED and a REVERSAL entry created atomically
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TransactionReversalResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /transactions/{id}/correct:
+    post:
+      tags: [Transactions]
+      summary: Correct a posted credit/debit atomically (reverse original + post replacement with audit event)
+      description: Transfers cannot be corrected in place; reverse the transfer and create a new one. Moving a replacement into a closed period is rejected.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionCorrectRequest' }
+      responses:
+        '200':
+          description: Correction applied
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TransactionCorrectionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /financial-periods:
+    get:
+      tags: [Financial Periods]
+      summary: List periods (chronological) with reconciled bank summaries
+      responses:
+        '200':
+          description: Periods
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/PeriodSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Financial Periods]
+      summary: Open a financial period with its immutable opening bank balance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PeriodCreateRequest' }
+      responses:
+        '201':
+          description: Period opened
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PeriodSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /financial-periods/current:
+    get:
+      tags: [Financial Periods]
+      summary: Get the period containing today in the user's timezone (falls back to the latest period)
+      responses:
+        '200':
+          description: Current period summary
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PeriodSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /financial-periods/{id}:
+    get:
+      tags: [Financial Periods]
+      summary: Get one period summary
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Period summary
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PeriodSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /financial-periods/{id}/close:
+    post:
+      tags: [Financial Periods]
+      summary: Close an open period (irreversible; blocks ordinary mutations)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Period closed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PeriodSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /budgets:
+    get:
+      tags: [Budgets]
+      summary: List category budgets for a period with authoritative spending and warning state
+      parameters:
+        - $ref: '#/components/parameters/PeriodIdQuery'
+        - $ref: '#/components/parameters/PeriodKeyQuery'
+      responses:
+        '200':
+          description: Budgets for the period
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          period: { $ref: '#/components/schemas/FinancialPeriod' }
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/Budget' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Budgets]
+      summary: Create a per-category budget for an open period
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BudgetCreateRequest' }
+      responses:
+        '201':
+          description: Budget created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Budget' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /budgets/{id}:
+    get:
+      tags: [Budgets]
+      summary: Get one budget with current progress
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Budget
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Budget' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Budgets]
+      summary: Adjust a budget limit on an open period (lowering below spent is allowed and shows overspent)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BudgetUpdateRequest' }
+      responses:
+        '200':
+          description: Updated budget with recomputed progress
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Budget' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /savings:
+    get:
+      tags: [Savings]
+      summary: Savings overview (bucket balances, goals, recent transfers)
+      responses:
+        '200':
+          description: Savings overview
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SavingsOverview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /savings/goals:
+    get:
+      tags: [Savings]
+      summary: List active savings goals with derived balances
+      parameters:
+        - name: bucket
+          in: query
+          schema: { type: string, enum: [dream, big, emergency] }
+      responses:
+        '200':
+          description: Savings goals
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/SavingsGoal' }
+                          buckets: { $ref: '#/components/schemas/BucketBalances' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /savings/goals/{id}:
+    patch:
+      tags: [Savings]
+      summary: Set the Big Savings target (must be strictly above the saved balance)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavingsGoalUpdateRequest' }
+      responses:
+        '200':
+          description: Updated goal
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SavingsGoal' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /savings/transfers:
+    get:
+      tags: [Savings]
+      summary: List savings transfer history with filters and pagination
+      parameters:
+        - name: bucket
+          in: query
+          schema: { type: string, enum: [dream, big, emergency] }
+        - name: direction
+          in: query
+          schema: { type: string, enum: [to-savings, from-savings] }
+        - name: goalId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: periodId
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+      responses:
+        '200':
+          description: Transfers
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/SavingsTransfer' }
+                      meta:
+                        allOf:
+                          - $ref: '#/components/schemas/Meta'
+                          - type: object
+                            properties:
+                              pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Savings]
+      summary: Atomically move money between the primary bank account and a savings bucket
+      description: |
+        Savings movements are accepted only for the user's current financial
+        period, which must exist and be OPEN, and only for dates up to today in
+        the user's timezone. Contributions require sufficient bank balance and
+        (for Dream/Big) remaining goal room. Withdrawals require sufficient
+        bucket balance and a short reason note. New savings transfers always
+        return `201`, including withdrawals, because a transfer resource is created.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavingsTransferCreateRequest' }
+      responses:
+        '201':
+          description: Transfer created atomically with transaction, contribution and goal state
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SavingsTransferCreateResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /savings/transfers/{id}:
+    get:
+      tags: [Savings]
+      summary: Get one savings transfer
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Transfer
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SavingsTransfer' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /wishlist:
+    get:
+      tags: [Wishlist]
+      summary: List active wishlist dreams (each is a DREAM savings goal)
+      responses:
+        '200':
+          description: Wishlist items
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/WishlistItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Wishlist]
+      summary: Create a dream (wishlist item + DREAM goal + savings account)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WishlistCreateRequest' }
+      responses:
+        '201':
+          description: Dream created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/WishlistItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /wishlist/{id}:
+    get:
+      tags: [Wishlist]
+      summary: Get an active wishlist item
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Wishlist item
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/WishlistItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Wishlist]
+      summary: Update a dream; lowering the price to/below saved marks it READY
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WishlistUpdateRequest' }
+      responses:
+        '200':
+          description: Updated wishlist item
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/WishlistItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Wishlist]
+      summary: Remove a dream (returns saved balance to bank atomically, then archives item/goal/account)
+      description: |
+        Idempotency-Key is required. The dream's saved balance (if > 0) is
+        withdrawn back to the primary bank account in the current open period
+        through the savings engine, then the wishlist item, savings goal and
+        savings account are archived. History is never deleted. An unfunded
+        dream is archived without creating money movements.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WishlistDeleteRequest' }
+      responses:
+        '200':
+          description: Dream removed/archived
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/WishlistDeleteResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /analytics/monthly:
+    get:
+      tags: [Analytics]
+      summary: Monthly analytics, spending by category, budget utilisation and trend
+      parameters:
+        - $ref: '#/components/parameters/PeriodIdQuery'
+        - $ref: '#/components/parameters/PeriodKeyQuery'
+        - name: months
+          in: query
+          description: Number of periods to include in the trend, ending at the selected period.
+          schema: { type: integer, minimum: 1, maximum: 24, default: 6 }
+      responses:
+        '200':
+          description: Monthly analytics
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MonthlyAnalytics' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: financer_session
+      description: Reserved for the Day 4 Google OAuth session (HTTP-only, SameSite cookie + CSRF protection). Not issued yet.
+  parameters:
+    IdParam:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated key (8–128 chars, `[A-Za-z0-9._:-]`) unique per financial operation payload.
+      schema: { type: string, minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9._:-]{8,128}$' }
+    PeriodIdQuery:
+      name: periodId
+      in: query
+      schema: { type: string, format: uuid }
+    PeriodKeyQuery:
+      name: periodKey
+      in: query
+      description: Financial period key `YYYY-MM` of the period start month (4th-to-3rd cycle).
+      schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
+    PageQuery:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSizeQuery:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+  responses:
+    BadRequest:
+      description: Validation, JSON parsing or domain input error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            success: false
+            error:
+              code: VALIDATION_ERROR
+              message: Amount cannot have more than two decimal places.
+              requestId: 3f0c1c36-6e6a-4a5e-9c62-2e6b3a0e1d11
+              details:
+                issues:
+                  - path: amount
+                    message: Amount cannot have more than two decimal places.
+                    code: custom
+    Unauthorized:
+      description: No valid server-side identity
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            success: false
+            error:
+              code: UNAUTHENTICATED
+              message: Authentication is required.
+              requestId: 3f0c1c36-6e6a-4a5e-9c62-2e6b3a0e1d11
+    NotFound:
+      description: Resource not found or not owned by the authenticated user
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            success: false
+            error:
+              code: TRANSACTION_NOT_FOUND
+              message: Transaction not found.
+              requestId: 3f0c1c36-6e6a-4a5e-9c62-2e6b3a0e1d11
+    Conflict:
+      description: Domain or database state conflict (closed period, insufficient balance, duplicate, idempotency reuse)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            success: false
+            error:
+              code: PERIOD_CLOSED
+              message: Financial period 2026-11 is closed and cannot accept new transactions.
+              requestId: 3f0c1c36-6e6a-4a5e-9c62-2e6b3a0e1d11
+    PayloadTooLarge:
+      description: JSON body exceeds the configured limit (default 16kb)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    RateLimited:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            success: false
+            error:
+              code: RATE_LIMITED
+              message: Too many requests. Please slow down and retry later.
+              requestId: 3f0c1c36-6e6a-4a5e-9c62-2e6b3a0e1d11
+    InternalError:
+      description: Unexpected server error (generic message; details only in server logs)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    ServiceUnavailable:
+      description: Database unavailable, schema not migrated, or readiness check failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          example:
+            success: false
+            error:
+              code: SERVICE_NOT_READY
+              message: Database is not reachable. The service is not ready.
+              requestId: 3f0c1c36-6e6a-4a5e-9c62-2e6b3a0e1d11
+  schemas:
+    Money:
+      type: string
+      pattern: '^\d+(\.\d{1,2})?$'
+      description: Non-negative monetary amount as a decimal string (rupees). Up to two decimals on input.
+      example: '1250.50'
+    SignedMoney:
+      type: string
+      pattern: '^-?\d+\.\d{2}$'
+      description: Canonical signed monetary amount with exactly two decimals.
+      example: '-50.00'
+    Meta:
+      type: object
+      required: [requestId]
+      properties:
+        requestId: { type: string, format: uuid }
+        idempotentReplay: { type: boolean, description: Present and true when a stored idempotent response was replayed }
+    SuccessEnvelope:
+      type: object
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, enum: [true] }
+        data: {}
+        meta: { $ref: '#/components/schemas/Meta' }
+    ErrorEnvelope:
+      type: object
+      required: [success, error]
+      properties:
+        success: { type: boolean, enum: [false] }
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code
+              example: VALIDATION_ERROR
+            message: { type: string, description: Safe human-readable message }
+            requestId: { type: string }
+            details:
+              description: 'Safe structured details, e.g. { issues: [{ path, message, code }] }'
+              type: object
+    Pagination:
+      type: object
+      required: [page, pageSize, total, totalPages, hasNextPage, hasPreviousPage]
+      properties:
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+        hasNextPage: { type: boolean }
+        hasPreviousPage: { type: boolean }
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        fullName: { type: string }
+        college: { type: string, nullable: true }
+        course: { type: string, nullable: true }
+        currency: { type: string, example: INR }
+        timezone: { type: string, example: Asia/Kolkata }
+        preferences:
+          type: object
+          properties:
+            budgetAlerts: { type: boolean }
+            goalMilestones: { type: boolean }
+            reduceMotion: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    UserUpdateRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        fullName: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 320 }
+        college: { type: string, maxLength: 160, nullable: true }
+        course: { type: string, maxLength: 160, nullable: true }
+        timezone: { type: string, description: Valid IANA timezone name }
+        preferences:
+          type: object
+          additionalProperties: false
+          properties:
+            budgetAlerts: { type: boolean }
+            goalMilestones: { type: boolean }
+            reduceMotion: { type: boolean }
+    FinancialPeriod:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        periodKey: { type: string, example: '2026-12' }
+        label: { type: string, example: December 2026 }
+        rangeLabel: { type: string, example: 4 Dec 2026 – 3 Jan 2027 }
+        startDate: { type: string, format: date, example: '2026-12-04' }
+        endDate: { type: string, format: date, example: '2027-01-03' }
+        openingBankBalance: { $ref: '#/components/schemas/Money' }
+        status: { type: string, enum: [open, closed] }
+        closedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BankBalance:
+      type: object
+      properties:
+        periodId: { type: string, format: uuid }
+        periodKey: { type: string }
+        openingBalance: { $ref: '#/components/schemas/SignedMoney' }
+        credits: { $ref: '#/components/schemas/SignedMoney' }
+        debits: { $ref: '#/components/schemas/SignedMoney' }
+        transfersToSavings: { $ref: '#/components/schemas/SignedMoney' }
+        transfersFromSavings: { $ref: '#/components/schemas/SignedMoney' }
+        netTransfers: { $ref: '#/components/schemas/SignedMoney' }
+        balance: { $ref: '#/components/schemas/SignedMoney' }
+        isNegative: { type: boolean }
+    PeriodSummary:
+      allOf:
+        - $ref: '#/components/schemas/FinancialPeriod'
+        - type: object
+          properties:
+            bank: { $ref: '#/components/schemas/BankBalance' }
+            transactionCount: { type: integer }
+    PeriodCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [periodKey, openingBalance]
+      properties:
+        periodKey: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: '2027-01' }
+        openingBalance: { $ref: '#/components/schemas/Money' }
+    Category:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, example: zomato }
+        name: { type: string, example: Zomato }
+        kind: { type: string, enum: [expense, income, transfer] }
+        isSystem: { type: boolean }
+    TransferReference:
+      type: object
+      nullable: true
+      properties:
+        id: { type: string, format: uuid }
+        bucket: { type: string, enum: [dream, big, emergency] }
+        direction: { type: string, enum: [to-savings, from-savings] }
+        goalId: { type: string, format: uuid }
+        fromAccountId: { type: string, format: uuid }
+        toAccountId: { type: string, format: uuid }
+    Transaction:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [credit, debit, transfer] }
+        status: { type: string, enum: [posted, reversed, reversal] }
+        amount: { $ref: '#/components/schemas/Money' }
+        category: { type: string, example: zomato }
+        categoryId: { type: string, format: uuid }
+        categoryLabel: { type: string }
+        description: { type: string }
+        counterparty: { type: string }
+        date: { type: string, format: date }
+        periodId: { type: string, format: uuid }
+        periodKey: { type: string }
+        periodLabel: { type: string }
+        accountId: { type: string, format: uuid }
+        transfer: { $ref: '#/components/schemas/TransferReference' }
+        reversalOfId: { type: string, format: uuid, nullable: true }
+        reversedByTransactionId: { type: string, format: uuid, nullable: true }
+        correctsTransactionId: { type: string, format: uuid, nullable: true }
+        correctedByTransactionId: { type: string, format: uuid, nullable: true }
+        idempotencyKey: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TransactionTotals:
+      type: object
+      properties:
+        credits: { $ref: '#/components/schemas/SignedMoney' }
+        debits: { $ref: '#/components/schemas/SignedMoney' }
+        transfersToSavings: { $ref: '#/components/schemas/SignedMoney' }
+        transfersFromSavings: { $ref: '#/components/schemas/SignedMoney' }
+        netTransfers: { $ref: '#/components/schemas/SignedMoney' }
+    TransactionCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [type, amount, category, description, counterparty, date]
+      properties:
+        type: { type: string, enum: [credit, debit] }
+        amount: { $ref: '#/components/schemas/Money' }
+        category:
+          type: string
+          description: For debits an expense category slug (zomato, canteen, shopping, travel, entertainment, miscellaneous); for credits an income category slug (allowance, freelance, refund, gift).
+        description: { type: string, minLength: 2, maxLength: 200 }
+        counterparty: { type: string, minLength: 2, maxLength: 100 }
+        date: { type: string, format: date, description: Calendar date in the user's timezone; must not be in the future or in a closed/missing period. }
+    TransactionUpdateRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        description: { type: string, minLength: 2, maxLength: 200 }
+        counterparty: { type: string, minLength: 2, maxLength: 100 }
+        category: { type: string }
+    TransactionReverseRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 300 }
+    TransactionCorrectRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 300 }
+        amount: { $ref: '#/components/schemas/Money' }
+        category: { type: string }
+        description: { type: string, minLength: 2, maxLength: 200 }
+        counterparty: { type: string, minLength: 2, maxLength: 100 }
+        date: { type: string, format: date }
+    BudgetWarning:
+      type: object
+      nullable: true
+      properties:
+        level: { type: string, enum: [none, informational, warning, exhausted, overspending] }
+        title: { type: string }
+        message: { type: string }
+    Budget:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        periodId: { type: string, format: uuid }
+        category: { type: string, example: zomato }
+        categoryId: { type: string, format: uuid }
+        categoryLabel: { type: string }
+        limit: { $ref: '#/components/schemas/Money' }
+        spent: { $ref: '#/components/schemas/SignedMoney' }
+        remaining: { $ref: '#/components/schemas/SignedMoney' }
+        percentageUsed: { type: number, description: Display-only percentage computed from integer basis points; can exceed 100 }
+        ratio: { type: number, description: Display-only fraction computed from integer basis points }
+        status: { type: string, enum: [normal, approaching, exhausted, overspent], description: approaching starts at >= 70% }
+        warningLevel: { type: string, enum: [none, informational, warning, exhausted, overspending] }
+        overspentBy: { $ref: '#/components/schemas/SignedMoney' }
+        warning: { $ref: '#/components/schemas/BudgetWarning' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BudgetCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [periodId, category, limit]
+      properties:
+        periodId: { type: string, format: uuid }
+        category: { type: string, description: Expense category slug }
+        limit: { $ref: '#/components/schemas/Money' }
+    BudgetUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [limit]
+      properties:
+        limit: { $ref: '#/components/schemas/Money' }
+    BudgetInfo:
+      type: object
+      nullable: true
+      description: Budget progress for the affected category, or null when no budget exists.
+    TransactionCreateResponse:
+      type: object
+      properties:
+        transaction: { $ref: '#/components/schemas/Transaction' }
+        budget: { allOf: [{ $ref: '#/components/schemas/Budget' }], nullable: true }
+        bankBalance: { $ref: '#/components/schemas/BankBalance' }
+        warnings:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string, example: NEGATIVE_BANK_BALANCE }
+              message: { type: string }
+    TransactionReversalResponse:
+      type: object
+      properties:
+        originalTransaction: { $ref: '#/components/schemas/Transaction' }
+        reversalTransaction: { $ref: '#/components/schemas/Transaction' }
+        budget: { allOf: [{ $ref: '#/components/schemas/Budget' }], nullable: true }
+        bankBalance: { $ref: '#/components/schemas/BankBalance' }
+        warnings:
+          type: array
+          items: { type: object }
+    TransactionCorrectionResponse:
+      type: object
+      properties:
+        originalTransaction: { $ref: '#/components/schemas/Transaction' }
+        reversalTransaction: { $ref: '#/components/schemas/Transaction' }
+        replacementTransaction: { $ref: '#/components/schemas/Transaction' }
+        budgets:
+          type: array
+          items: { $ref: '#/components/schemas/Budget' }
+        bankBalances:
+          type: array
+          items: { $ref: '#/components/schemas/BankBalance' }
+        bankBalance: { $ref: '#/components/schemas/BankBalance' }
+        warnings:
+          type: array
+          items: { type: object }
+    BucketBalances:
+      type: object
+      properties:
+        dream: { $ref: '#/components/schemas/SignedMoney' }
+        big: { $ref: '#/components/schemas/SignedMoney' }
+        emergency: { $ref: '#/components/schemas/SignedMoney' }
+        total: { $ref: '#/components/schemas/SignedMoney' }
+    SavingsGoal:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        bucket: { type: string, enum: [dream, big, emergency] }
+        title: { type: string }
+        status: { type: string, enum: [active, achieved, archived] }
+        target: { allOf: [{ $ref: '#/components/schemas/Money' }], nullable: true }
+        balance: { $ref: '#/components/schemas/SignedMoney' }
+        remainingToTarget: { allOf: [{ $ref: '#/components/schemas/SignedMoney' }], nullable: true }
+        progressPercentage: { type: number, nullable: true, description: Clamped to 100; null when there is no target }
+        isFullyFunded: { type: boolean }
+        wishlistItemId: { type: string, format: uuid, nullable: true }
+        accountStatus: { type: string, enum: [active, archived] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    SavingsGoalUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [target]
+      properties:
+        target: { $ref: '#/components/schemas/Money' }
+    Contribution:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        goalId: { type: string, format: uuid }
+        periodId: { type: string, format: uuid }
+        transactionId: { type: string, format: uuid }
+        kind: { type: string, enum: [contribution, withdrawal] }
+        amount: { $ref: '#/components/schemas/Money' }
+        date: { type: string, format: date }
+        note: { type: string }
+        createdAt: { type: string, format: date-time }
+    SavingsTransfer:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        transactionId: { type: string, format: uuid }
+        contributionId: { type: string, format: uuid }
+        periodId: { type: string, format: uuid }
+        goalId: { type: string, format: uuid }
+        bucket: { type: string, enum: [dream, big, emergency] }
+        direction: { type: string, enum: [to-savings, from-savings] }
+        amount: { $ref: '#/components/schemas/Money' }
+        date: { type: string, format: date }
+        note: { type: string }
+        transactionStatus: { type: string, enum: [posted, reversed, reversal] }
+        fromAccount:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            type: { type: string }
+        toAccount:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            type: { type: string }
+        reversalOfTransferId: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
+    SavingsTransferCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [direction, bucket, amount]
+      properties:
+        direction: { type: string, enum: [to-savings, from-savings] }
+        bucket: { type: string, enum: [dream, big, emergency] }
+        goalId:
+          type: string
+          format: uuid
+          description: Required when bucket is `dream` (same id as the wishlist item and DREAM goal); rejected for big/emergency.
+        amount: { $ref: '#/components/schemas/Money' }
+        date:
+          type: string
+          format: date
+          description: Optional YYYY-MM-DD; defaults to today in the user's timezone. Must fall in the current period and not be in the future.
+        note:
+          type: string
+          minLength: 1
+          maxLength: 240
+          description: Required with at least 3 characters for withdrawals.
+    SavingsTransferCreateResponse:
+      type: object
+      properties:
+        transfer: { $ref: '#/components/schemas/SavingsTransfer' }
+        transaction: { $ref: '#/components/schemas/Transaction' }
+        contribution: { $ref: '#/components/schemas/Contribution' }
+        bankBalance: { $ref: '#/components/schemas/BankBalance' }
+        savings:
+          type: object
+          properties:
+            accountId: { type: string, format: uuid }
+            goalId: { type: string, format: uuid }
+            bucket: { type: string, enum: [dream, big, emergency] }
+            balance: { $ref: '#/components/schemas/SignedMoney' }
+            goal: { $ref: '#/components/schemas/SavingsGoal' }
+            wishlistItem: { allOf: [{ $ref: '#/components/schemas/WishlistItem' }], nullable: true }
+        warnings:
+          type: array
+          items: { type: object }
+    SavingsOverview:
+      type: object
+      properties:
+        buckets: { $ref: '#/components/schemas/BucketBalances' }
+        goals:
+          type: object
+          properties:
+            big: { allOf: [{ $ref: '#/components/schemas/SavingsGoal' }], nullable: true }
+            emergency: { allOf: [{ $ref: '#/components/schemas/SavingsGoal' }], nullable: true }
+            dreams:
+              type: array
+              items: { $ref: '#/components/schemas/SavingsGoal' }
+        recentTransfers:
+          type: array
+          items: { $ref: '#/components/schemas/SavingsTransfer' }
+    WishlistItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid, description: Same value as goalId and the wishlist id used by the frontend }
+        goalId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        name: { type: string }
+        price: { $ref: '#/components/schemas/Money' }
+        saved: { $ref: '#/components/schemas/SignedMoney' }
+        remaining: { $ref: '#/components/schemas/SignedMoney' }
+        progressPercentage: { type: number, description: Clamped to 100 }
+        productUrl: { type: string, nullable: true }
+        artwork: { type: string, enum: [headphones, keyboard, camera, earbuds, lamp, sneakers, generic] }
+        purchaseStatus: { type: string, enum: [saving, ready, purchased] }
+        goalStatus: { type: string, enum: [active, achieved, archived] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        purchasedAt: { type: string, format: date-time, nullable: true }
+    WishlistCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, price]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 52 }
+        price: { $ref: '#/components/schemas/Money' }
+        productUrl: { type: string, format: uri, maxLength: 2048, nullable: true, description: http:// or https:// only; credentials rejected }
+        artwork: { type: string, enum: [headphones, keyboard, camera, earbuds, lamp, sneakers, generic] }
+    WishlistUpdateRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 2, maxLength: 52 }
+        price: { $ref: '#/components/schemas/Money' }
+        productUrl: { type: string, format: uri, maxLength: 2048, nullable: true }
+        artwork: { type: string, enum: [headphones, keyboard, camera, earbuds, lamp, sneakers, generic] }
+    WishlistDeleteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        date: { type: string, format: date, description: Optional refund date (defaults to today); must be in the current open period }
+    WishlistDeleteResponse:
+      type: object
+      properties:
+        removed: { type: boolean }
+        id: { type: string, format: uuid }
+        refunded: { $ref: '#/components/schemas/SignedMoney' }
+        refund:
+          type: object
+          nullable: true
+          properties:
+            transfer: { $ref: '#/components/schemas/SavingsTransfer' }
+            transaction: { $ref: '#/components/schemas/Transaction' }
+            contribution: { $ref: '#/components/schemas/Contribution' }
+        bankBalance: { allOf: [{ $ref: '#/components/schemas/BankBalance' }], nullable: true }
+        warnings:
+          type: array
+          items: { type: object }
+        archivedAt: { type: string, format: date-time }
+    Account:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        type: { type: string, enum: [bank, savings_dream, savings_big, savings_emergency] }
+        status: { type: string, enum: [active, archived] }
+        currency: { type: string, example: INR }
+        institutionLabel: { type: string, nullable: true }
+        balance: { $ref: '#/components/schemas/SignedMoney' }
+        isNegative: { type: boolean }
+        asOfPeriodId: { type: string, format: uuid, nullable: true }
+        asOfPeriodKey: { type: string, nullable: true }
+        savings:
+          type: object
+          nullable: true
+          properties:
+            goalId: { type: string, format: uuid }
+            bucket: { type: string, enum: [dream, big, emergency] }
+            goalStatus: { type: string, enum: [active, achieved, archived] }
+            wishlistItemId: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DashboardSummary:
+      type: object
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        period: { $ref: '#/components/schemas/FinancialPeriod' }
+        bank: { $ref: '#/components/schemas/BankBalance' }
+        summary:
+          type: object
+          properties:
+            openingBankBalance: { $ref: '#/components/schemas/SignedMoney' }
+            credits: { $ref: '#/components/schemas/SignedMoney' }
+            debits: { $ref: '#/components/schemas/SignedMoney' }
+            transfersToSavings: { $ref: '#/components/schemas/SignedMoney' }
+            transfersFromSavings: { $ref: '#/components/schemas/SignedMoney' }
+            netTransfers: { $ref: '#/components/schemas/SignedMoney' }
+            bankBalance: { $ref: '#/components/schemas/SignedMoney' }
+            isBankBalanceNegative: { type: boolean }
+            totalSavings: { $ref: '#/components/schemas/SignedMoney' }
+            totalBalance: { $ref: '#/components/schemas/SignedMoney' }
+            savingsBuckets: { $ref: '#/components/schemas/BucketBalances' }
+        budgets:
+          type: array
+          items: { $ref: '#/components/schemas/Budget' }
+        savings:
+          type: object
+          properties:
+            buckets: { $ref: '#/components/schemas/BucketBalances' }
+            goals:
+              type: object
+              properties:
+                big: { allOf: [{ $ref: '#/components/schemas/SavingsGoal' }], nullable: true }
+                emergency: { allOf: [{ $ref: '#/components/schemas/SavingsGoal' }], nullable: true }
+                dreams:
+                  type: array
+                  items: { $ref: '#/components/schemas/SavingsGoal' }
+        recentTransactions:
+          type: array
+          items: { $ref: '#/components/schemas/Transaction' }
+        currentPeriodId: { type: string, format: uuid, nullable: true }
+        currentPeriodKey: { type: string }
+        today: { type: string, format: date }
+    MonthlyAnalytics:
+      type: object
+      properties:
+        period: { $ref: '#/components/schemas/FinancialPeriod' }
+        periodId: { type: string, format: uuid }
+        periodKey: { type: string }
+        label: { type: string }
+        credits: { $ref: '#/components/schemas/SignedMoney' }
+        debits: { $ref: '#/components/schemas/SignedMoney' }
+        netCashFlow: { $ref: '#/components/schemas/SignedMoney' }
+        savingsAdded: { $ref: '#/components/schemas/SignedMoney' }
+        savingsRate: { type: number, description: Display-only ratio (net transfers / credits); 0 when credits are zero }
+        spendingByCategory:
+          type: array
+          items:
+            type: object
+            properties:
+              category: { type: string }
+              categoryId: { type: string, format: uuid }
+              categoryLabel: { type: string }
+              amount: { $ref: '#/components/schemas/SignedMoney' }
+              share: { type: number }
+        budgetUtilisation:
+          type: array
+          items: { $ref: '#/components/schemas/Budget' }
+        trend:
+          type: array
+          items:
+            type: object
+            properties:
+              periodId: { type: string, format: uuid }
+              periodKey: { type: string }
+              label: { type: string }
+              fullLabel: { type: string }
+              credits: { $ref: '#/components/schemas/SignedMoney' }
+              debits: { $ref: '#/components/schemas/SignedMoney' }
+              savingsAdded: { $ref: '#/components/schemas/SignedMoney' }
+              netCashFlow: { $ref: '#/components/schemas/SignedMoney' }
+              savingsBalance: { $ref: '#/components/schemas/SignedMoney' }
+              isCurrent: { type: boolean }

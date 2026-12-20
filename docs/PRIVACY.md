@@ -5,7 +5,7 @@ Financer is intended to become a public GitHub repository. Its users' financial 
 ## 1. The core promise
 
 - **Public code, private money.** Only code, documentation and fictional demonstration data belong in this repository.
-- **Local-first.** The Day 1 app runs at `127.0.0.1`. The future backend is planned to bind to localhost by default with local PostgreSQL.
+- **Local-first.** The Day 1 frontend runs at `127.0.0.1`. The Day 2 backend (`backend/`) binds to `127.0.0.1:3001` by default and uses local PostgreSQL bound to `127.0.0.1` only; remote databases and non-loopback binding are refused unless explicitly allowed by local configuration.
 - **Privacy by default.** No third-party analytics, advertising trackers, telemetry, session replay, crash-reporting SDKs, external scripts, external fonts or remote images.
 - **Honest status.** No frontend screen claims that data is stored securely when only in-memory demo data exists.
 
@@ -21,6 +21,8 @@ Financer is intended to become a public GitHub repository. Its users' financial 
 | Ignore rules | `.gitignore` designed to keep private/sensitive files out of Git |
 
 The demo dataset is generated in `src/data/demo/` and held in browser memory. No real person's transactions, balances, savings, account numbers, statements or credentials are present.
+
+> **Day 2 update:** `backend/` now exists with a fictional seed (`backend/prisma/seed-data.ts`, same invented "Aarav Mehta" demo workspace) and a local PostgreSQL schema/migration. Its `backend/.env` and `backend/.env.test` files are ignored; generated Prisma Client, `dist/` and local database files are ignored; seed/test data uses `example.com` addresses and random UUIDs only. Google OAuth, cookie sessions and CSRF protection are still not implemented (Day 4), and frontend screens still run in demo mode. See `docs/SECURITY.md` for the current controls and non-claims, and `docs/FAILURE_HANDLING.md` for backup guidance (keep dumps outside Git).
 
 ## 3. What must never be committed
 
