@@ -4,7 +4,7 @@
 
 Financer is a privacy-first, local-first personal finance workspace built for college students. It brings together a bank ledger, monthly category budgets, three separate savings buckets, a wishlist-style Dream Board and spending analytics in one calm, premium interface.
 
-> **Day 1 status: frontend preview only.** Every number in the app is fictional demo data held in browser memory. There is no backend, database, authentication or persistence yet, and nothing you change survives a page refresh. Do not enter real financial information.
+> **Status: Day 1 frontend demo + Day 2 backend foundation.** The React frontend still runs entirely on fictional in-memory demo data and is **not wired to the API yet**. Day 2 adds a local Node.js/Express/TypeScript backend, PostgreSQL + Prisma schema/migrations, authoritative financial engines, API contract, security baseline and automated tests under `backend/`. Google OAuth is not implemented yet (scheduled for Day 4); the production backend entrypoint returns `401` on protected routes until server-side sessions are added. Do not enter real financial information into the frontend demo.
 
 ---
 
@@ -24,9 +24,76 @@ Financer is a privacy-first, local-first personal finance workspace built for co
 | Settings with profile, appearance, currency, financial rules, notifications, privacy, data and auth panels | Done |
 | Typed financial contracts, integer-paise engine and unit tests | Done |
 | Privacy-focused repository configuration and documentation | Done |
-| Local backend, PostgreSQL, persistence, Google OAuth, PDF reports, dark mode, multi-currency | Planned for later milestones |
+| Local Node.js + Express 5 + TypeScript backend (`backend/`), bound to `127.0.0.1:3001` | Done (Day 2) |
+| PostgreSQL 17 + Prisma 7 schema, migration, fictional demo seed and DB-level integrity constraints | Done (Day 2) |
+| Authoritative transaction, balance, period, budget, savings and wishlist engines with idempotency, row locking, reversal/correction and audit events | Done (Day 2) |
+| Backend security baseline (Helmet, strict CORS, rate-limit architecture, validation, centralized errors, redacted logs) | Done (Day 2) |
+| Automated backend tests (unit + real-PostgreSQL integration), OpenAPI spec, API/security/failure docs | Done (Day 2) |
+| Frontend ↔ backend integration (API client, adapters, async states) | Planned for Day 3 |
+| Google OAuth, cookie sessions, CSRF protection | Planned for Day 4 (not implemented) |
+| PDF reports, dark mode, multi-currency, automated backups, exports | Planned for later milestones |
 
 The fictional dataset is anchored to **19 December 2026** and the financial period **4 Dec 2026 – 3 Jan 2027**. It remains a fixed demo snapshot whenever the app is opened.
+
+---
+
+## Day 2 backend foundation at a glance
+
+The Day 2 milestone lives in [`backend/`](backend/) and keeps the Day 1 frontend untouched. It implements the complete local backend foundation:
+
+| Layer | Choice |
+| --- | --- |
+| Runtime | Node.js 22+ (verified on Node 26), TypeScript 7, ESM |
+| HTTP | Express 5, Helmet 9, strict CORS allowlist, `express-rate-limit` 8 architecture, 16kb JSON limit |
+| Database | PostgreSQL 17 (local only, `127.0.0.1`), Prisma ORM 7.10.1 with `@prisma/adapter-pg` |
+| Validation | Zod 4 strict schemas; decimal money strings → `BigInt` paise; UUID/date/period checks |
+| Testing | Vitest 5 + Supertest 7 against an isolated real PostgreSQL `*_test` database |
+| Docs | `docs/openapi.yaml` (OpenAPI 3.0.3) + `docs/API_CONTRACT.md` + architecture/database/financial/security/failure docs |
+
+**Implemented capabilities**
+
+- Versioned API under `/api/v1`: `health`, `ready`, `me`, `dashboard/summary`, `accounts`, `transactions` (create/list/get/patch/reverse/correct), `financial-periods` (list/create/get/current/close), `budgets`, `savings` (+ goals, transfers), `wishlist`, `analytics/monthly`.
+- Integer-paise ledger with `BIGINT` storage and decimal-string API values; no floating point for money.
+- 4th-to-3rd monthly financial periods with user-timezone date handling, non-overlapping DB constraint, immutable opening snapshots and closed-period protection.
+- Bank/savings balance engines, savings buckets (Dream, Big, Emergency) as separate accounts/goals with atomic internal transfers, and wishlist dreams with refund-on-removal.
+- Budget thresholds at 70% / 90% / 100% / over (exact integer comparisons); over-budget debits are always accepted and reported with authoritative budget state.
+- Idempotency keys for every financial write (replay-safe, concurrent-safe, rollback-safe), audited reversal and atomic correction, `audit_events`, row locks with deterministic ordering.
+- Owner-scoped data isolation using composite `(id, user_id)` foreign keys and `userId`-scoped queries — tested against cross-user IDOR attempts.
+- Auth-ready middleware interface with **no production bypass**: the server currently returns `401` on protected routes; tests inject identity through a test-only resolver. Google OAuth is Day 4.
+- Failure defence: validated config, bounded pool/timeouts, `/health` vs `/ready` (DB + schema probe), centralized non-leaking error handling, redacted structured logs, graceful shutdown, trigger-injected DB failure rollback tests.
+
+**Backend quick start (from the repository root)**
+
+```bash
+# 1) Local PostgreSQL (Docker Compose, bound to 127.0.0.1 only, no credentials in the file)
+#    Put POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB in an ignored root .env (see .env.example)
+#    or provide them in your shell, then:
+docker compose up -d
+docker compose exec postgres createdb -U financer financer_test   # optional; tests can create it too
+
+# 2) Backend environment (copy template, edit local credentials/URLs — never commit backend/.env)
+cp backend/.env.example backend/.env
+
+# 3) Install, migrate, seed fictional demo data, start
+cd backend
+npm install
+npm run db:deploy        # apply Prisma migration (dev alternative: npm run db:migrate)
+npm run db:seed          # fictional Aarav Mehta workspace, verified against the Day 1 reconciliation table
+npm run dev              # http://127.0.0.1:3001/api/v1/health and /ready
+
+# 4) Tests: create backend/.env.test with TEST_DATABASE_URL=…/financer_test (see backend/.env.example)
+npm test                 # applies migrations to the *_test DB and runs unit + integration suites
+npm run build            # production TypeScript build → backend/dist
+npm start                # run built backend (protected routes return 401 until Day 4 auth)
+```
+
+> `docker-compose.yml` has **no credentials** and binds PostgreSQL to `127.0.0.1` only. If Docker is not available, install PostgreSQL 17 locally and create `financer` / `financer_test` databases; see `backend/.env.example`. The build/verification environment for Day 2 had neither Docker nor system PostgreSQL, so tests were executed against a local portable PostgreSQL 17.10 instance on `127.0.0.1:55432` (details in Verification below).
+
+**API & backend documentation**
+
+- [`docs/openapi.yaml`](docs/openapi.yaml) — machine-readable OpenAPI 3.0.3 specification (route-parity tested).
+- [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) — endpoints, examples, error codes, pagination/date formats and the Day 1 → backend field mapping for Day 3.
+- [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (Section 13), [`docs/FINANCIAL_RULES.md`](docs/FINANCIAL_RULES.md) (Section 12), [`docs/SECURITY.md`](docs/SECURITY.md), [`docs/FAILURE_HANDLING.md`](docs/FAILURE_HANDLING.md).
 
 ---
 
@@ -92,12 +159,19 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design.
 
 ```text
 financer/
+├─ backend/                Day 2 local API, Prisma schema/migrations/seed, tests (see below)
 ├─ docs/
-│  ├─ ARCHITECTURE.md
+│  ├─ ARCHITECTURE.md      Day 1 frontend + Day 2 backend architecture
+│  ├─ API_CONTRACT.md      Day 2 REST contract, error codes, Day 1→backend field mapping
+│  ├─ DATABASE_SCHEMA.md   Day 2 tables, relations, constraints, demo seed
 │  ├─ DESIGN_SYSTEM.md
-│  ├─ FINANCIAL_RULES.md
+│  ├─ FAILURE_HANDLING.md  Day 2 failure matrix, runbook, known limitations
+│  ├─ FINANCIAL_RULES.md   Day 1 frontend rules + Day 2 authoritative backend rules
 │  ├─ PRIVACY.md
-│  └─ ROADMAP.md
+│  ├─ ROADMAP.md
+│  ├─ SECURITY.md          Day 2 security posture, controls, tests, non-claims
+│  └─ openapi.yaml         OpenAPI 3.0.3 specification
+├─ docker-compose.yml      Local PostgreSQL 17 on 127.0.0.1 only (no credentials in file)
 ├─ public/
 │  └─ favicon.svg
 ├─ src/
@@ -121,13 +195,34 @@ financer/
 │  ├─ styles/              Tailwind import, design tokens, base styles and motion keyframes
 │  ├─ types/               Finance contracts and notification types
 │  └─ utils/               Periods, formatting/parsing, selectors and unit tests
-├─ .env.example            Sanitized environment template
-├─ .gitignore              Privacy-focused ignore rules
+├─ .env.example            Sanitized environment template (frontend + backend + compose pointers)
+├─ .gitignore              Privacy-focused ignore rules (includes generated Prisma client)
 ├─ .oxlintrc.json          Lint configuration
 ├─ index.html
 ├─ package.json
 ├─ vite.config.ts          Localhost binding, aliases, vendor chunk groups
 └─ vitest.config.ts
+
+backend/
+├─ src/
+│  ├─ config/              validated environment configuration
+│  ├─ controllers/         thin HTTP adapters
+│  ├─ services/            financial engines, idempotency, ledger, DTO serializers
+│  ├─ repositories/        Prisma data access + row-lock helpers
+│  ├─ middleware/          auth, idempotency, CORS, rate limit, request context, errors, 404/405
+│  ├─ routes/              /api/v1 router
+│  ├─ validators/          strict Zod schemas
+│  ├─ errors/, types/, utils/, lib/, domain/
+│  └─ generated/prisma/    generated Prisma Client (git-ignored; `prisma generate`)
+├─ prisma/
+│  ├─ schema.prisma
+│  ├─ migrations/20261220042625_init/migration.sql
+│  ├─ seed.ts              fictional demo seed + reconciliation assertions
+│  └─ seed-data.ts
+├─ scripts/create-test-database.ts
+├─ tests/                  unit/ and integration/ suites + guarded harness
+├─ prisma.config.ts, vitest.config.ts, tsconfig.json, tsconfig.build.json
+├─ package.json, .env.example
 ```
 
 ---
@@ -151,7 +246,35 @@ npm run lint       # Oxlint
 npm test           # Vitest unit tests (22 tests)
 ```
 
-The dev and preview servers bind to `127.0.0.1`, not the network. No environment file is required for Day 1. `.env.example` documents planned variables and contains no secrets.
+The dev and preview servers bind to `127.0.0.1`, not the network. No environment file is required for Day 1 frontend demo mode. `.env.example` documents variables for both frontend and backend and contains no secrets.
+
+### Backend setup (Day 2)
+
+Prerequisites: Node.js 22.12+ (verified on Node 26), npm 11+, and PostgreSQL 17 (local install or Docker — `docker-compose.yml` is provided). No PostgreSQL credentials are stored in the repository.
+
+```bash
+# From the repository root — start local PostgreSQL bound to 127.0.0.1 only
+# (set POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB in an ignored .env or shell; see .env.example)
+docker compose up -d
+
+cd backend
+cp .env.example .env                 # edit DATABASE_URL etc. locally (backend/.env is git-ignored)
+npm install                          # also runs `prisma generate` (postinstall)
+npm run db:deploy                    # apply migrations (dev: npm run db:migrate)
+npm run db:seed                      # fictional demo data; verifies reconciliation; skips if already seeded
+npm run dev                          # tsx watch src/server.ts on http://127.0.0.1:3001
+# npm run build && npm start         # production build → dist/server.js
+# npm run typecheck                  # prisma generate + tsc --noEmit
+# npm run db:status                  # migration status
+
+# Tests — create financer_test in local PostgreSQL and point backend/.env.test at it:
+#   TEST_DATABASE_URL=postgresql://financer:<password>@127.0.0.1:5432/financer_test?schema=public
+#   (see backend/.env.example; copy to backend/.env.test, git-ignored)
+npm run db:test:create               # optional: creates the *_test database if missing
+npm test                             # Vitest: unit + integration against real PostgreSQL test DB
+```
+
+Environment highlights: `DATABASE_URL` (required, PostgreSQL URL), `HOST=127.0.0.1`, `PORT=3001`, `CORS_ORIGINS` (exact origins), `MAX_AMOUNT_RUPEES` (default 10000000), timeouts/pool/rate-limit/logging settings — all validated in `backend/src/config/env.ts`; unsafe configs (remote DB, non-loopback bind, wildcard CORS, test DB without `_test` suffix) are refused with variable names only. `npm run db:deploy` must be run before `npm start`; `/api/v1/ready` reports `503 SCHEMA_NOT_READY` if migrations are missing and `503 SERVICE_NOT_READY` if PostgreSQL is unreachable.
 
 ### Trying the interactive flows
 
@@ -170,8 +293,8 @@ The dev and preview servers bind to `127.0.0.1`, not the network. No environment
 - **Credits**, **debits** and **internal transfers** are distinct transaction types. Transfers never count as income or expenditure.
 - Bank balance = opening snapshot + credits − debits − transfers into savings + withdrawals back to the bank. Without transfers this is exactly `opening + credits − debits`.
 - Dream Savings, Big Savings and Emergency Fund are independent buckets. Removing a dream or withdrawing from Emergency Fund moves money back to the bank as an internal transfer.
-- Budgets warn at 75%, 100% and over-limit, but never block a transaction.
-- Everything is calculated on the frontend and is **provisional** until a validated backend is implemented.
+- Budgets warn at 75%, 100% and over-limit in the **Day 1 frontend**, but never block a transaction. The **Day 2 backend** implements the newer explicit thresholds 70% / 90% / 100% / over-100% (`warningLevel`), still never blocking a debit, and also keeps a 4-value `status` whose `approaching` begins at 70% — see [`docs/FINANCIAL_RULES.md`](docs/FINANCIAL_RULES.md) §12.4 and the Day 3 mapping in [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) §5.
+- The frontend demo remains provisional until Day 3 integration; the **backend in `backend/` is now the authoritative implementation** of the financial rules, verified against PostgreSQL (integer paise `BIGINT`, transactions, row locks, idempotency, reversal/correction).
 
 The complete contract, formulas, demo reconciliation and edge cases are in [`docs/FINANCIAL_RULES.md`](docs/FINANCIAL_RULES.md).
 
@@ -186,9 +309,10 @@ Financer will be public on GitHub; users' financial information must never be pa
 - `.env.example` is sanitized. No credentials, API keys or OAuth secrets exist in the repository.
 - No analytics, advertising trackers, telemetry, external scripts, external fonts or behaviour tracking are included. Fonts and illustrations ship with the app.
 - Product links in the Dream Board are stored only as references (demo links use `example.com`) and open only when you click them with `rel="noopener noreferrer"`.
-- The app binds to localhost. No network request is made by the frontend at runtime except loading its own local assets.
+- The frontend binds to localhost. No network request is made by the frontend at runtime except loading its own local assets (it is still in demo mode and does not call the backend).
+- The Day 2 backend binds to `127.0.0.1` by default, refuses non-loopback binding/remote database URLs unless explicitly allowed, binds Docker Compose PostgreSQL to `127.0.0.1` only, stores data in a local PostgreSQL database (never in Git), includes **only fictional demo data** in its seed/tests, and sends no telemetry. Real `.env` files and generated/local database files are git-ignored.
 
-**Not claimed today:** database persistence, encryption at rest, Google authentication, account isolation, backups or PDF report generation. None of these exist yet, and the UI says so where relevant. See [`docs/PRIVACY.md`](docs/PRIVACY.md).
+**Not claimed today:** Google authentication, cookie sessions/CSRF protection, real-user access control (the ownership-scoped schema, middleware interface and IDOR tests are in place, but no login exists yet), frontend ↔ API integration, encryption at rest, automated backups/restore drills, PDF report generation, dark mode or multi-currency. The production backend returns `401` on protected routes until Day 4 authentication; the frontend still runs in demo mode. See [`docs/PRIVACY.md`](docs/PRIVACY.md) and [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ---
 
@@ -207,30 +331,50 @@ Verified on 19 December 2026:
 
 Verified flows include the rule that savings contributions and withdrawals change bank/savings balances without changing monthly credits or debits, and that budget warnings respect the Notifications preference.
 
+### Verification — Day 2 backend
+
+Verified on 20 December 2026 against a local PostgreSQL 17.10 instance on `127.0.0.1:55432` (isolated `financer_test` database; Docker was not installed on the build host, so the provided `docker-compose.yml` was not executed):
+
+| Check | Result |
+| --- | --- |
+| `npm run typecheck` (backend) | Passed |
+| `npm run build` (Prisma generate + `tsc -p tsconfig.build.json`) | Passed |
+| `npm run db:deploy` + `npm run db:seed` (dev DB) | Migration applied; seed reconciled and matched the Day 1 table: Dec closing bank `49710.00`, savings `47200.00` (dream `12400.00`, big `16500.00`, emergency `18300.00`), Dec budget spend `12110.00` |
+| Production server smoke test (`node dist/server.js`) | `GET /api/v1/health` → `200`, `GET /api/v1/ready` → `200` (`database.status = up`), protected route without identity → `401 UNAUTHENTICATED`; logs were structured JSON |
+| Backend test suite (`npm test`, 17 files) | **167 / 167 tests passed** — 9 unit files (money, dates/periods, budget thresholds, config, logger redaction, error classification/readiness, seed-data reconciliation, test-DB guard, OpenAPI) and 8 integration files against real PostgreSQL (transactions, periods, budgets, savings/wishlist, security/IDOR/CORS/rate-limits, failure/rollback/readiness, dashboard/accounts/analytics/profile, DB constraints). Includes concurrent idempotency/lock tests, trigger-injected database failure rollbacks, cross-user isolation, malformed input, closed-period and leap-year boundaries |
+| Frontend regression checks | No file under `src/` was modified. `npm run typecheck` passed, `npm test` 22/22 passed, `npm run build` passed (Vite production bundle) |
+| Git hygiene | No real data/secrets; `.env`, `.env.test` and generated Prisma client are ignored; nothing committed automatically |
+
+The test run emits an upstream `pg` deprecation warning from `@prisma/adapter-pg` during some interactive transactions; it is documented in [`docs/FAILURE_HANDLING.md`](docs/FAILURE_HANDLING.md) §10 and does not affect test results or data integrity.
+
 ---
 
 ## Documentation
 
 | Document | What it covers |
 | --- | --- |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, state flow, routing, component boundaries, code splitting, testing and the future backend boundary |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Day 1 frontend layers/state/routing, plus Day 2 backend layering, request lifecycle, idempotency/locking, module layout and Day 3 path |
+| [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) | Day 2 REST endpoints, envelopes, idempotency, error codes, pagination/date formats and Day 1 → backend field mapping |
+| [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | Day 2 tables, relations, composite ownership FKs, CHECK/UNIQUE/exclusion constraints, seed reconciliation and backup guidance |
 | [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) | Colour and type tokens, spacing, layout, iconography, motion, charts, accessibility and content voice |
-| [`docs/FINANCIAL_RULES.md`](docs/FINANCIAL_RULES.md) | Money model, period math, balance equations, budgets, savings rules, validation and demo reconciliation |
+| [`docs/FAILURE_HANDLING.md`](docs/FAILURE_HANDLING.md) | Day 2 failure matrix (DB/input/transaction/financial/API), logging/readiness, operations runbook and known limitations |
+| [`docs/FINANCIAL_RULES.md`](docs/FINANCIAL_RULES.md) | Day 1 frontend rules + Day 2 authoritative backend rules (money, periods, balances, budgets, savings, reversals/corrections, analytics, parity notes) |
+| [`docs/openapi.yaml`](docs/openapi.yaml) | OpenAPI 3.0.3 specification (route/method parity tested against the implemented router) |
 | [`docs/PRIVACY.md`](docs/PRIVACY.md) | What is and is not protected today, planned privacy architecture, contributor checklist and leaked-secret response |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Completed Day 1 scope, recommended Day 2 backend foundation and later milestones |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Milestone breakdown from Day 1 through later milestones |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | Day 2 threat model, auth-ready boundary, IDOR/injection/web controls, config/privacy rules, test evidence and explicit non-claims |
 
 ---
 
-## Recommended next step: Day 2
+## Next steps after Day 2
 
-Start the **local backend foundation** rather than adding more frontend surface area:
+Day 2 delivered the local backend foundation and authoritative financial engines. The remaining work is intentionally sequenced so authentication and integration are not rushed:
 
-1. Add a local Node.js + TypeScript API and PostgreSQL (bound to localhost), with migrations and fictional seed data only.
-2. Model the existing contracts as database tables with integer-paise amounts, financial-period boundaries, opening snapshots, budgets, buckets, transfers and wishlist goals.
-3. Re-implement the financial rules server-side, with per-account/per-period transfer integrity and API validation tests. The backend becomes authoritative; the frontend calculations become provisional mirrors.
-4. Define the API client and replace in-memory demo repositories gradually, adding real loading and error states. Keep Google OAuth and account isolation for the following milestone so auth is not rushed.
+1. **Day 3 — Frontend integration**: add a separate API client (`VITE_API_BASE_URL=http://127.0.0.1:3001/api/v1`) and DTO→frontend adapters (see `docs/API_CONTRACT.md` §5), add real loading/error/empty/offline states, and keep the orange-and-white design system and all existing routes/components intact. Keep demo mode until integration is approved.
+2. **Day 4 — Google OAuth & sessions**: implement server-side Google OAuth 2.0 (PKCE), sessions in HTTP-only SameSite cookies, CSRF defence, auth-route rate limiting and per-user scoping verification; then remove the current "unconfigured identity → 401" behaviour for real sign-in while keeping the no-bypass rule. `users.google_subject` is already the unique identity key.
+3. **Later milestones**: PDF reports (locally generated), export/import/delete flows, backup/restore drills, dark theme, multi-currency only with real backend rates, and CI/dependency review.
 
-Details and exit criteria are in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the milestone history and [`docs/SECURITY.md`](docs/SECURITY.md) §3.2 for the planned Day 4 auth/CSRF design.
 
 ---
 
