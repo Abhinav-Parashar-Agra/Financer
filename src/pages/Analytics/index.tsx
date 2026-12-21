@@ -1,6 +1,5 @@
 import {
   ChartPie,
-  FlaskConical,
   LockKeyhole,
   PiggyBank,
   ReceiptText,
@@ -15,6 +14,7 @@ import { SpendingTrendChart } from '@/components/analytics/SpendingTrendChart';
 import { TopSpendingCategories } from '@/components/analytics/TopSpendingCategories';
 import { BudgetSnapshot } from '@/components/dashboard/BudgetSnapshot';
 import { RecentTransactionsCard } from '@/components/dashboard/RecentTransactionsCard';
+import { DataStatusBadge } from '@/components/layout/DataStatusBadge';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { AddTransactionDialog } from '@/components/transactions/AddTransactionDialog';
 import { CategoryIcon } from '@/components/transactions/category-icon';
@@ -24,7 +24,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { useFinance } from '@/context/finance-context';
 import { CATEGORY_META } from '@/data/demo/categories';
-import { DEMO_TODAY } from '@/data/demo/finance';
 import { cn } from '@/lib/utils';
 import {
   getBudgetProgressList,
@@ -32,7 +31,7 @@ import {
   getMonthlyTrend,
   getPeriodTransactions,
 } from '@/utils/finance';
-import { formatDateLong, formatINR, formatPercent, occurredAtFromDateInput } from '@/utils/format';
+import { formatINR, formatPercent } from '@/utils/format';
 
 type TrendRange = '6' | '3';
 
@@ -46,7 +45,10 @@ export default function AnalyticsPage() {
   const [range, setRange] = useState<TrendRange>('6');
   const [addOpen, setAddOpen] = useState(false);
 
-  const fullTrend = useMemo(() => getMonthlyTrend(state), [state]);
+  const fullTrend = useMemo(
+    () => getMonthlyTrend(state, selectedPeriod.id),
+    [selectedPeriod.id, state],
+  );
   const trend = useMemo(() => fullTrend.slice(-Number(range)), [fullTrend, range]);
   const analytics = useMemo(
     () => getMonthlyAnalytics(state, selectedPeriod.id),
@@ -76,10 +78,7 @@ export default function AnalyticsPage() {
         description={`Trend charts follow the range on the right; category, top-spending and budget cards follow the period selected in the top bar (${selectedPeriod.label}). Internal transfers never appear as spending.`}
         meta={
           <>
-            <Badge variant="orange">
-              <FlaskConical className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-              Demo analytics · {formatDateLong(occurredAtFromDateInput(DEMO_TODAY, '09:00'))}
-            </Badge>
+            <DataStatusBadge demoLabel="Demo analytics" />
             <Badge variant="outline">{selectedPeriod.rangeLabel}</Badge>
           </>
         }

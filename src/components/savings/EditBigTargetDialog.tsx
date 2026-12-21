@@ -67,7 +67,7 @@ export function EditBigTargetDialog({
     setValue,
     setError,
     watch,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<TargetFormValues>({
     resolver: zodResolver(targetSchema),
     defaultValues: { target: formatEditableAmount(currentTarget) },
@@ -83,13 +83,13 @@ export function EditBigTargetDialog({
     (rupees) => rupees * 100 > buckets.big && rupees * 100 !== currentTarget,
   );
 
-  const onSubmit = (values: TargetFormValues) => {
+  const onSubmit = async (values: TargetFormValues) => {
     const targetPaise = parseAmountToPaise(values.target);
     if (targetPaise === null) return;
-    const result = updateBigTarget(targetPaise);
+    const result = await updateBigTarget(targetPaise);
     if (!result.ok) {
       const message = result.error ?? 'That target could not be saved.';
-      setError('target', { type: 'server', message });
+      setError('target', { type: 'server', message: result.fieldErrors?.target ?? message });
       setError('root', { type: 'server', message });
       return;
     }
@@ -188,9 +188,9 @@ export function EditBigTargetDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit">
+            <Button type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>
               <Save className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-              Save target
+              {isSubmitting ? 'Saving…' : 'Save target'}
             </Button>
           </DialogFooter>
         </form>

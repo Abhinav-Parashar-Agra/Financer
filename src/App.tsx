@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 
 import { AppErrorBoundary } from '@/components/layout/AppErrorBoundary';
+import { DataSourceGate } from '@/components/layout/DataSourceGate';
 import { FinanceProvider } from '@/context/FinanceProvider';
 import { NotificationProvider } from '@/context/NotificationProvider';
 import { AppRoutes } from '@/routes/AppRoutes';
@@ -19,8 +20,10 @@ export default function App() {
     <AppErrorBoundary>
       <NotificationProvider>
         <FinanceProvider>
-          <ScrollToTop />
-          <AppRoutes />
+          <DataSourceGate>
+            <ScrollToTop />
+            <AppRoutes />
+          </DataSourceGate>
         </FinanceProvider>
       </NotificationProvider>
     </AppErrorBoundary>

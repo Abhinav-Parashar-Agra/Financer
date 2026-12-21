@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CircleAlert, Info, Minus } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -16,7 +16,7 @@ import {
 import { FieldError, FieldHint, Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useFinance } from '@/context/finance-context';
-import { DEMO_TODAY } from '@/data/demo/finance';
+import { createIdempotencyKey } from '@/lib/api-client';
 import {
   getBucketBalances,
   getCurrentBankBalance,
@@ -61,7 +61,8 @@ export function WithdrawEmergencyDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { state, currentPeriod, withdrawEmergency } = useFinance();
+  const { state, currentPeriod, today, mode, withdrawEmergency } = useFinance();
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   const buckets = getBucketBalances(state);
   const bankBalance = getCurrentBankBalance(state);
@@ -74,44 +75,58 @@ export function WithdrawEmergencyDialog({
     setValue,
     setError,
     watch,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<WithdrawalFormValues>({
     resolver: zodResolver(withdrawalSchema),
-    defaultValues: { amount: '', date: DEMO_TODAY, note: '' },
+    defaultValues: { amount: '', date: today, note: '' },
     mode: 'onSubmit',
   });
 
   useEffect(() => {
+    idempotencyKeyRef.current = null;
     if (open) {
-      reset({ amount: '', date: DEMO_TODAY, note: '' });
+      reset({ amount: '', date: today, note: '' });
     }
-  }, [open, reset]);
+  }, [open, today, reset]);
 
   const enteredPaise = parseAmountToPaise(watch('amount') ?? '');
   const safeEntered = enteredPaise && enteredPaise > 0 ? enteredPaise : null;
   const presets = [500, 1000, 2000].filter((rupees) => rupees * 100 <= buckets.emergency);
 
-  const onSubmit = (values: WithdrawalFormValues) => {
+  const onSubmit = async (values: WithdrawalFormValues) => {
     const amountPaise = parseAmountToPaise(values.amount);
     if (amountPaise === null) return;
-    const result = withdrawEmergency({
-      amountPaise,
-      date: values.date,
-      note: values.note,
-    });
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = createIdempotencyKey();
+    }
+    const result = await withdrawEmergency(
+      {
+        amountPaise,
+        date: values.date,
+        note: values.note,
+      },
+      { idempotencyKey: idempotencyKeyRef.current },
+    );
     if (!result.ok) {
       const message = result.error ?? 'That withdrawal could not be recorded.';
-      const lower = message.toLowerCase();
-      if (lower.includes('withdraw up to') || lower.includes('greater than zero')) {
-        setError('amount', { type: 'server', message });
-      } else if (lower.includes('date') || lower.includes('period')) {
-        setError('date', { type: 'server', message });
-      } else if (lower.includes('reason')) {
-        setError('note', { type: 'server', message });
+      const fieldErrors = result.fieldErrors ?? {};
+      if (fieldErrors.amount) setError('amount', { type: 'server', message: fieldErrors.amount });
+      if (fieldErrors.date) setError('date', { type: 'server', message: fieldErrors.date });
+      if (fieldErrors.note) setError('note', { type: 'server', message: fieldErrors.note });
+      if (!fieldErrors.amount && !fieldErrors.date && !fieldErrors.note) {
+        const lower = message.toLowerCase();
+        if (lower.includes('withdraw up to') || lower.includes('greater than zero')) {
+          setError('amount', { type: 'server', message });
+        } else if (lower.includes('date') || lower.includes('period')) {
+          setError('date', { type: 'server', message });
+        } else if (lower.includes('reason')) {
+          setError('note', { type: 'server', message });
+        }
       }
       setError('root', { type: 'server', message });
       return;
     }
+    idempotencyKeyRef.current = null;
     onOpenChange(false);
   };
 
@@ -220,7 +235,7 @@ export function WithdrawEmergencyDialog({
                 id="withdrawal-date"
                 type="date"
                 min={currentPeriod.startDate}
-                max={DEMO_TODAY}
+                max={today}
                 aria-invalid={Boolean(errors.date)}
                 aria-describedby={errors.date ? 'withdrawal-date-error' : 'withdrawal-date-hint'}
                 className="mt-2"
@@ -266,8 +281,9 @@ export function WithdrawEmergencyDialog({
           <div className="flex items-start gap-2 rounded-[14px] bg-[#FAF8F4] px-3 py-2.5 text-[11.5px] leading-relaxed text-[#77736D]">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8C8881]" aria-hidden="true" />
             <p>
-              Withdrawals appear in Emergency Fund history and the ledger as transfers. They never
-              increase your monthly spending total. Resets on refresh.
+              {mode === 'demo'
+                ? 'Withdrawals appear in Emergency Fund history and the ledger as transfers. They never increase your monthly spending total. Resets on refresh.'
+                : 'Withdrawals are saved atomically in your local database, appear in Emergency Fund history and the ledger as transfers, and never increase your monthly spending total.'}
             </p>
           </div>
 
@@ -275,9 +291,9 @@ export function WithdrawEmergencyDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!canWithdraw}>
+            <Button type="submit" disabled={!canWithdraw || isSubmitting} aria-busy={isSubmitting}>
               <Minus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
-              Record withdrawal
+              {isSubmitting ? 'Recording…' : 'Record withdrawal'}
             </Button>
           </DialogFooter>
         </form>

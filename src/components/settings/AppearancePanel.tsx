@@ -1,4 +1,5 @@
 import { Check, Info, Moon, Sun } from 'lucide-react';
+import { useState } from 'react';
 
 import { PanelHeading } from '@/components/settings/PanelHeading';
 import { Badge } from '@/components/ui/badge';
@@ -6,14 +7,19 @@ import { Switch } from '@/components/ui/switch';
 import { useFinance } from '@/context/finance-context';
 
 export function AppearancePanel() {
-  const { state, updatePreferences } = useFinance();
+  const { state, updatePreferences, mode } = useFinance();
   const { reduceMotion } = state.preferences;
+  const [pending, setPending] = useState(false);
 
   return (
     <div>
       <PanelHeading
         title="Appearance"
-        description="Financer's warm orange-on-white identity is the focus of this milestone. Pick how much motion the interface uses; theme options that aren't built yet are clearly marked as planned."
+        description={
+          mode === 'demo'
+            ? "Financer's warm orange-on-white identity is the focus of this milestone. Pick how much motion the interface uses; theme options that aren't built yet are clearly marked as planned."
+            : 'Pick how much motion the interface uses. The motion preference is saved to your local profile; theme options that are not built yet stay clearly marked as planned.'
+        }
       />
 
       <section aria-labelledby="theme-heading" className="mt-6">
@@ -120,13 +126,25 @@ export function AppearancePanel() {
               this off.
             </p>
             <p className="mt-2 text-[11.5px] font-semibold text-[#B54311]" aria-live="polite">
-              {reduceMotion ? 'Reduced motion is on' : 'Full motion is on'}
+              {pending
+                ? 'Saving motion preference…'
+                : reduceMotion
+                  ? 'Reduced motion is on'
+                  : 'Full motion is on'}
             </p>
           </div>
           <Switch
             id="reduce-motion"
             checked={reduceMotion}
-            onCheckedChange={(checked) => updatePreferences({ reduceMotion: checked })}
+            disabled={pending}
+            onCheckedChange={async (checked) => {
+              setPending(true);
+              try {
+                await updatePreferences({ reduceMotion: checked });
+              } finally {
+                setPending(false);
+              }
+            }}
             aria-label="Reduce motion in Financer"
             className="mt-0.5"
           />

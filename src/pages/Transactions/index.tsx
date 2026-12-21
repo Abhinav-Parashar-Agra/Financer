@@ -1,19 +1,28 @@
 import {
   ChevronLeft,
   ChevronRight,
-  FlaskConical,
   Info,
+  MoreHorizontal,
+  Pencil,
   Plus,
   ReceiptText,
+  RotateCcw,
   Search,
   SearchX,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
+import { DataStatusBadge } from '@/components/layout/DataStatusBadge';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { AddTransactionDialog } from '@/components/transactions/AddTransactionDialog';
+import {
+  TransactionActionDialog,
+  type TransactionActionKind,
+  type TransactionActionTarget,
+} from '@/components/transactions/TransactionActionDialog';
 import {
   TransactionAmount,
   TransactionIconTile,
@@ -22,6 +31,13 @@ import { transactionTypeLabel } from '@/components/transactions/transaction-util
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -34,10 +50,9 @@ import {
 } from '@/components/ui/select';
 import { useFinance } from '@/context/finance-context';
 import { BUDGET_CATEGORIES, CATEGORY_META, INCOME_CATEGORIES } from '@/data/demo/categories';
-import { DEMO_TODAY } from '@/data/demo/finance';
 import type { Transaction, TransactionCategory, TransactionType } from '@/types/finance';
 import { compareNewestFirst, getPeriodTransactions, getTotalsForPeriod } from '@/utils/finance';
-import { formatDate, formatDateLong, formatINR, occurredAtFromDateInput } from '@/utils/format';
+import { formatDate, formatINR } from '@/utils/format';
 
 const PAGE_SIZE = 8;
 
@@ -91,12 +106,55 @@ function TypeBadge({ transaction }: { transaction: Transaction }) {
   );
 }
 
+function TransactionRowActions({
+  transaction,
+  onAction,
+}: {
+  transaction: Transaction;
+  onAction: (transaction: Transaction, action: TransactionActionKind) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Actions for ${transaction.description}`}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#ECE6DD] bg-white text-[#6B6B67] transition-colors hover:border-[#D9C9B7] hover:text-[#B54311] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C94F16]/35"
+        >
+          <MoreHorizontal className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {transaction.type !== 'transfer' ? (
+          <DropdownMenuItem onSelect={() => onAction(transaction, 'edit')}>
+            <Pencil aria-hidden="true" />
+            Edit details
+          </DropdownMenuItem>
+        ) : null}
+        {transaction.type !== 'transfer' ? (
+          <DropdownMenuItem onSelect={() => onAction(transaction, 'correct')}>
+            <SlidersHorizontal aria-hidden="true" />
+            Correct transaction
+          </DropdownMenuItem>
+        ) : null}
+        {transaction.type !== 'transfer' ? <DropdownMenuSeparator /> : null}
+        <DropdownMenuItem variant="danger" onSelect={() => onAction(transaction, 'reverse')}>
+          <RotateCcw aria-hidden="true" />
+          Reverse transaction
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 interface TransactionsLedgerProps {
   periodLabel: string;
   periodTransactions: Transaction[];
   initialSearch: string;
   initialType: TypeFilter;
   onAdd: () => void;
+  showActions: boolean;
+  onAction: (transaction: Transaction, action: TransactionActionKind) => void;
 }
 
 function TransactionsLedger({
@@ -105,6 +163,8 @@ function TransactionsLedger({
   initialSearch,
   initialType,
   onAdd,
+  showActions,
+  onAction,
 }: TransactionsLedgerProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState(initialSearch);
@@ -317,6 +377,11 @@ function TransactionsLedger({
                   <th scope="col" className="px-6 py-3 text-right font-semibold">
                     Amount
                   </th>
+                  {showActions ? (
+                    <th scope="col" className="w-[64px] px-4 py-3 text-right font-semibold">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3EFE9]">
@@ -357,6 +422,11 @@ function TransactionsLedger({
                         <TransactionAmount transaction={transaction} size="lg" />
                         <span className="sr-only">{transactionTypeLabel(transaction)}</span>
                       </td>
+                      {showActions ? (
+                        <td className="px-4 py-3.5 text-right">
+                          <TransactionRowActions transaction={transaction} onAction={onAction} />
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}
@@ -390,7 +460,12 @@ function TransactionsLedger({
                       </span>
                     </div>
                   </div>
-                  <TransactionAmount transaction={transaction} className="pt-0.5" />
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    <TransactionAmount transaction={transaction} className="pt-0.5" />
+                    {showActions ? (
+                      <TransactionRowActions transaction={transaction} onAction={onAction} />
+                    ) : null}
+                  </div>
                 </li>
               );
             })}
@@ -438,9 +513,14 @@ function TransactionsLedger({
 }
 
 export default function TransactionsPage() {
-  const { state, selectedPeriod, currentPeriod } = useFinance();
+  const { state, selectedPeriod, currentPeriod, mode } = useFinance();
   const [searchParams] = useSearchParams();
   const [addOpen, setAddOpen] = useState(false);
+  const [actionTarget, setActionTarget] = useState<TransactionActionTarget | null>(null);
+
+  const handleLedgerAction = (transaction: Transaction, action: TransactionActionKind) => {
+    setActionTarget({ transaction, action });
+  };
 
   const isCurrentPeriod = selectedPeriod.id === currentPeriod.id;
   const periodTransactions = useMemo(
@@ -472,10 +552,7 @@ export default function TransactionsPage() {
         description="Every credit, debit and internal transfer in one place. Transfers move your own money and never count as spending."
         meta={
           <>
-            <Badge variant="orange">
-              <FlaskConical className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-              Demo data · {formatDateLong(occurredAtFromDateInput(DEMO_TODAY, '09:00'))}
-            </Badge>
+            <DataStatusBadge demoLabel="Demo data" />
             <Badge variant="outline">
               {selectedPeriod.label}
               {isCurrentPeriod ? ' · current period' : ' · historical period'}
@@ -493,8 +570,9 @@ export default function TransactionsPage() {
       <div className="flex items-start gap-2.5 rounded-[18px] border border-[#F1E3D6] bg-[#FFF8F2] px-4 py-3 text-[12.5px] leading-relaxed text-[#6E4A34]">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B54311]" strokeWidth={1.9} aria-hidden="true" />
         <p>
-          This is a fictional sample ledger. Entries you add live in this tab only and reset on
-          refresh — no database or backend is connected yet.
+          {mode === 'demo'
+            ? 'This is a fictional sample ledger. Entries you add live in this tab only and reset on refresh — no database or backend is connected yet.'
+            : 'This ledger is loaded from your local Financer backend. Every new entry is validated and saved atomically in PostgreSQL, then the confirmed balances are refreshed.'}
         </p>
       </div>
 
@@ -550,6 +628,8 @@ export default function TransactionsPage() {
         initialSearch={queryParam}
         initialType={isTypeFilter(typeParam) ? typeParam : 'all'}
         onAdd={() => setAddOpen(true)}
+        showActions={mode === 'live'}
+        onAction={handleLedgerAction}
       />
 
       <p className="px-1 text-[11.5px] leading-relaxed text-[#8A857E]">
@@ -558,6 +638,11 @@ export default function TransactionsPage() {
       </p>
 
       <AddTransactionDialog open={addOpen} onOpenChange={setAddOpen} />
+      <TransactionActionDialog
+        key={actionTarget ? `${actionTarget.transaction.id}:${actionTarget.action}` : 'closed'}
+        target={actionTarget}
+        onClose={() => setActionTarget(null)}
+      />
     </div>
   );
 }

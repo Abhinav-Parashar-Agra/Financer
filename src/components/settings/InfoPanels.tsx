@@ -116,7 +116,7 @@ export function CurrencyPanel() {
 }
 
 export function FinancialPreferencesPanel() {
-  const { currentPeriod } = useFinance();
+  const { currentPeriod, mode } = useFinance();
 
   return (
     <div>
@@ -147,7 +147,7 @@ export function FinancialPreferencesPanel() {
           </p>
           <p className="mt-3 inline-flex flex-wrap items-center gap-1.5 rounded-full border border-white bg-white/80 px-3 py-1.5 text-[11.5px] text-[#6E5544]">
             <CalendarRange className="h-3.5 w-3.5 text-[#B54311]" aria-hidden="true" />
-            Current demo period:&nbsp;
+            {mode === 'demo' ? 'Current demo period' : 'Current period'}:&nbsp;
             <span className="font-semibold text-[#3A2317]">{currentPeriod.rangeLabel}</span>
           </p>
         </div>
@@ -213,20 +213,27 @@ export function FinancialPreferencesPanel() {
 
       <p className="mt-4 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-[#77736D]">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8C8881]" aria-hidden="true" />
-        Full details live in <span className="font-semibold">docs/FINANCIAL_RULES.md</span>. These
-        calculations are provisional until backend validation is added.
+        Full details live in <span className="font-semibold">docs/FINANCIAL_RULES.md</span>.{' '}
+        {mode === 'demo'
+          ? 'These demo calculations are provisional until backend validation is used.'
+          : 'In live mode these rules are enforced by the backend ledger inside PostgreSQL transactions.'}
       </p>
     </div>
   );
 }
 
 export function PrivacyPanel() {
+  const { mode } = useFinance();
   const facts = [
     { label: 'Third-party analytics', value: 'Off', good: true },
     { label: 'Advertising or behavioural tracking', value: 'Off', good: true },
     { label: 'Telemetry or crash reporting SDKs', value: 'Off', good: true },
     { label: 'External fonts or scripts', value: 'None', good: true },
-    { label: 'Automatic financial data transmission', value: 'None', good: true },
+    {
+      label: 'Automatic financial data transmission',
+      value: mode === 'demo' ? 'None' : 'Local API only',
+      good: true,
+    },
     { label: 'Cloud sync or remote database', value: 'Not connected', good: true },
   ];
 
@@ -234,7 +241,11 @@ export function PrivacyPanel() {
     <div>
       <PanelHeading
         title="Privacy"
-        description="Financer is designed to be private by default. This milestone is a local frontend preview with no account, server or tracker — here is exactly what that means."
+        description={
+          mode === 'demo'
+            ? 'Financer is designed to be private by default. Demo mode is a local frontend preview with no account, server or tracker — here is exactly what that means.'
+            : 'Financer is designed to be private by default. Live mode talks only to the loopback Financer backend and your local PostgreSQL database — no third-party service or tracker is involved.'
+        }
       />
 
       <div className="mt-6 flex items-start gap-3 rounded-[22px] border border-[#DCEBE2] bg-[#F6FBF8] p-4 sm:p-5">
@@ -243,12 +254,14 @@ export function PrivacyPanel() {
         </span>
         <div>
           <p className="text-[13.5px] font-bold text-[#1D4534]">
-            No accounts. No servers. No tracking.
+            {mode === 'demo'
+              ? 'No accounts. No servers. No tracking.'
+              : 'Local server only. Local database only. No tracking.'}
           </p>
           <p className="mt-1 text-[12.5px] leading-relaxed text-[#4F6F60]">
-            Fictional demo data is created in browser memory when the app loads and disappears
-            when the tab refreshes. The planned backend will bind to localhost by default, with
-            account-level financial isolation through Google sign-in.
+            {mode === 'demo'
+              ? 'Fictional demo data is created in browser memory when the app loads and disappears when the tab refreshes. Live API mode connects to the loopback backend when you select it.'
+              : 'Live data is stored in local PostgreSQL through a loopback-only backend API. No data leaves this machine; Google sign-in for account-level identity arrives in Day 4.'}
           </p>
         </div>
       </div>
@@ -275,15 +288,21 @@ export function PrivacyPanel() {
             <ul className="mt-2 space-y-1.5 text-[12.5px] leading-relaxed text-[#6E4A34]">
               <li className="flex items-start gap-2">
                 <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B54311]" aria-hidden="true" />
-                There is no database or backend persistence yet — refreshing resets everything.
+                {mode === 'demo'
+                  ? 'Demo mode has no database persistence — refreshing resets everything.'
+                  : 'Authentication is not implemented until Day 4, so live mode uses a single local backend identity.'}
               </li>
               <li className="flex items-start gap-2">
                 <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B54311]" aria-hidden="true" />
-                Data is not encrypted at rest because nothing is stored at rest in this milestone.
+                {mode === 'demo'
+                  ? 'Data is not encrypted at rest because nothing is stored at rest in demo mode.'
+                  : 'Local PostgreSQL is not encrypted at rest by the app; rely on OS account and disk encryption.'}
               </li>
               <li className="flex items-start gap-2">
                 <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B54311]" aria-hidden="true" />
-                Do not enter real financial information, real account numbers or real balances.
+                {mode === 'demo'
+                  ? 'Do not enter real financial information, real account numbers or real balances in demo mode.'
+                  : 'Do not store real account numbers or credentials in transaction notes; Financer only stores ledger entries.'}
               </li>
             </ul>
           </div>
@@ -316,7 +335,7 @@ export function PrivacyPanel() {
 }
 
 export function AuthenticationPanel() {
-  const { state } = useFinance();
+  const { state, mode } = useFinance();
   const { user } = state;
 
   return (
@@ -387,15 +406,16 @@ export function AuthenticationPanel() {
               <p className="truncate text-[11.5px] text-[#77736D]">{user.email}</p>
             </div>
             <Badge variant="orange" size="sm">
-              Fictional
+              {mode === 'demo' ? 'Fictional' : 'Local DB'}
             </Badge>
           </div>
           <p className="mt-3 text-[12px] leading-relaxed text-[#6B6B67]">
-            You are using a local demo identity that cannot sign in anywhere. In the future, this
-            panel will show your Google account, connected devices and sign-out controls.
+            {mode === 'demo'
+              ? 'You are using a local demo identity that cannot sign in anywhere. In the future, this panel will show your Google account, connected devices and sign-out controls.'
+              : 'You are viewing the local database profile. The production server intentionally rejects protected routes with 401 until Day 4 Google sign-in is connected.'}
           </p>
           <p className="mt-3 text-[11.5px] font-medium text-[#8A857E]">
-            Remote data stored about you: none.
+            Remote data stored about you: none — only this local machine.
           </p>
         </div>
       </div>

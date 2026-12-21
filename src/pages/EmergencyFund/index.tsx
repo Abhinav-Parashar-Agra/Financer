@@ -1,7 +1,6 @@
 import {
   ArrowDownLeft,
   ArrowUpRight,
-  FlaskConical,
   HandCoins,
   Info,
   LifeBuoy,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { DataStatusBadge } from '@/components/layout/DataStatusBadge';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { AddContributionDialog } from '@/components/savings/AddContributionDialog';
 import { ContributionList } from '@/components/savings/ContributionList';
@@ -20,18 +20,17 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useFinance } from '@/context/finance-context';
-import { DEMO_TODAY } from '@/data/demo/finance';
 import {
   getBucketBalances,
   getContributionsForBucket,
   getContributionTotals,
 } from '@/utils/finance';
-import { formatDateLong, formatINR, occurredAtFromDateInput } from '@/utils/format';
+import { formatINR } from '@/utils/format';
 
 type ActivityTab = 'all' | 'contributions' | 'withdrawals';
 
 export default function EmergencyFundPage() {
-  const { state } = useFinance();
+  const { state, mode } = useFinance();
   const [addOpen, setAddOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [activityTab, setActivityTab] = useState<ActivityTab>('all');
@@ -56,10 +55,7 @@ export default function EmergencyFundPage() {
         description="A cushion with no target and no deadline. Add a little when you can, and move it back to your bank when real life shows up — it's your money, just kept aside."
         meta={
           <>
-            <Badge variant="orange">
-              <FlaskConical className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-              Demo fund · {formatDateLong(occurredAtFromDateInput(DEMO_TODAY, '09:00'))}
-            </Badge>
+            <DataStatusBadge demoLabel="Demo fund" />
             <Badge variant="outline">No target required</Badge>
           </>
         }
@@ -308,7 +304,9 @@ export default function EmergencyFundPage() {
                 Record a withdrawal
               </Button>
               <p className="pt-1 text-center text-[11px] leading-relaxed text-[#8A857E]">
-                Demo only. Changes stay in this tab and reset on refresh.
+                {mode === 'demo'
+                  ? 'Demo only. Changes stay in this tab and reset on refresh.'
+                  : 'Live mode. Changes are saved in local PostgreSQL and confirmed after each update.'}
               </p>
             </div>
           </CardContent>

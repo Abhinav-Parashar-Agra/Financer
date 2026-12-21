@@ -2,7 +2,6 @@ import {
   CheckCircle2,
   Circle,
   Clock3,
-  FlaskConical,
   Info,
   Pencil,
   Plus,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { DataStatusBadge } from '@/components/layout/DataStatusBadge';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { AddContributionDialog } from '@/components/savings/AddContributionDialog';
 import { ContributionList } from '@/components/savings/ContributionList';
@@ -19,17 +19,16 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useFinance } from '@/context/finance-context';
-import { DEMO_TODAY } from '@/data/demo/finance';
 import {
   getBucketBalances,
   getBucketGoal,
   getContributionsForBucket,
   getContributionTotals,
 } from '@/utils/finance';
-import { formatDateLong, formatINR, formatPercent, occurredAtFromDateInput } from '@/utils/format';
+import { formatINR, formatPercent } from '@/utils/format';
 
 export default function BigSavingsPage() {
-  const { state, currentPeriod } = useFinance();
+  const { state, currentPeriod, mode } = useFinance();
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
 
@@ -81,10 +80,7 @@ export default function BigSavingsPage() {
         description="One dedicated target for the bigger things — a new laptop, a certification, a trip. It sits apart from your wishlist and emergency cushion, with its own history and pace."
         meta={
           <>
-            <Badge variant="orange">
-              <FlaskConical className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-              Demo target · {formatDateLong(occurredAtFromDateInput(DEMO_TODAY, '09:00'))}
-            </Badge>
+            <DataStatusBadge demoLabel="Demo target" />
             <Badge variant="outline">No auto-debits · manual contributions only</Badge>
           </>
         }
@@ -362,8 +358,9 @@ export default function BigSavingsPage() {
 
             <p className="mt-auto flex items-start gap-1.5 pt-5 text-[11.5px] leading-relaxed text-[#8A857E]">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Frontend-only demo: targets and contributions reset when you refresh. No bank
-              mandate, auto-debit or investment product is involved.
+              {mode === 'demo'
+                ? 'Frontend-only demo: targets and contributions reset when you refresh. No bank mandate, auto-debit or investment product is involved.'
+                : 'Live mode: targets and contributions are stored in local PostgreSQL through the backend API. No bank mandate, auto-debit or investment product is involved.'}
             </p>
           </CardContent>
         </Card>

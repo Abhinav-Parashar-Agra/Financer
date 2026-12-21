@@ -35,6 +35,9 @@ export interface FinancialPeriod {
   rangeLabel: string;
   /** Compact range label, e.g. "4 Dec – 3 Jan". */
   shortLabel: string;
+  /** Backend UUID for live API periods (absent in demo data). */
+  backendId?: string;
+  status?: 'open' | 'closed';
 }
 
 export interface Account {
@@ -44,6 +47,10 @@ export interface Account {
   currency: CurrencyCode;
   /** Display-only label for the fictional demo institution. */
   institutionLabel: string;
+  /** Live API balance snapshot (optional; demo data keeps balances in the ledger). */
+  balancePaise?: number;
+  asOfPeriodKey?: string;
+  status?: 'active' | 'archived';
 }
 
 export interface OpeningBalance {
@@ -100,11 +107,24 @@ export interface Transaction {
 
 export type BudgetStatus = 'normal' | 'approaching' | 'exhausted' | 'overspent';
 
+export interface BudgetServerProgress {
+  spentPaise: number;
+  remainingPaise: number;
+  ratio: number;
+  status: BudgetStatus;
+  warningLevel?: string;
+  warning?: { level: string; title: string; message: string } | null;
+  percentageUsed?: number;
+  overspentByPaise?: number;
+}
+
 export interface Budget {
   id: string;
   periodId: string;
   category: BudgetCategory;
   limitPaise: number;
+  /** Authoritative backend progress for live data; absent in demo data. */
+  serverProgress?: BudgetServerProgress;
 }
 
 export interface BudgetProgress {
@@ -114,6 +134,11 @@ export interface BudgetProgress {
   /** spent / limit. May exceed 1 when overspent. */
   ratio: number;
   status: BudgetStatus;
+  /** Backend warning level when available (70 / 90 / 100 / over detail). */
+  warningLevel?: string;
+  /** Human-readable backend warning message, when present. */
+  warningMessage?: string;
+  overspentByPaise?: number;
 }
 
 /** Ledger-level record of money moving between the bank and a savings bucket. */
@@ -169,7 +194,8 @@ export interface WishlistItem {
 }
 
 export interface SavingsGoal {
-  id: 'big-savings' | 'emergency-fund';
+  /** Demo uses stable slugs; live API uses UUIDs. Treat as opaque. */
+  id: string;
   bucket: 'big' | 'emergency';
   name: string;
   /** Emergency Savings intentionally has no target. */
@@ -178,13 +204,15 @@ export interface SavingsGoal {
 }
 
 export interface UserPreferences {
-  /** In-app budget threshold warnings (75%, 100%, over limit). */
+  /** In-app budget threshold warnings (70%, 90%, 100%, over limit). */
   budgetAlerts: boolean;
   /** In-app milestone when a wishlist dream becomes fully funded. */
   goalMilestones: boolean;
   /** Minimise transitions and chart animations inside the app. */
   reduceMotion: boolean;
 }
+
+export type FinanceDataSource = 'demo' | 'live';
 
 export interface FinanceState {
   user: User;
@@ -199,6 +227,20 @@ export interface FinanceState {
   goals: SavingsGoal[];
   preferences: UserPreferences;
   selectedPeriodId: string;
+  /** 'demo' for in-memory sample data; 'live' for backend-confirmed data. */
+  dataSource?: FinanceDataSource;
+  /** Backend period key that contains today (defaults to the latest period). */
+  currentPeriodId?: string;
+  /** Today in the user's timezone from the backend (demo uses DEMO_TODAY). */
+  today?: string;
+  /** Backend-authoritative financial summaries keyed by periodKey (live only). */
+  serverSummaries?: Record<string, FinancialSummary>;
+  /** Backend-authoritative current savings bucket balances (live only). */
+  serverBuckets?: BucketBalances;
+  /** Backend-authoritative analytics for the selected period (live only). */
+  serverAnalytics?: MonthlyAnalytics;
+  /** Backend-authoritative trend ending at the selected period (live only). */
+  serverTrend?: MonthlyTrendPoint[];
 }
 
 export interface PeriodTotals {
@@ -300,6 +342,32 @@ export interface DreamDraft {
 export interface ActionResult {
   ok: boolean;
   error?: string;
+  /** Stable backend error code when available (e.g. PERIOD_CLOSED). */
+  code?: string;
+  /** Field-level validation messages keyed by request field name. */
+  fieldErrors?: Record<string, string>;
+  /** True when retrying with the same input/idempotency key is meaningful. */
+  retryable?: boolean;
+}
+
+export interface MutationOptions {
+  /** Caller-owned idempotency key, reused across retries of the same submission. */
+  idempotencyKey?: string;
+}
+
+export interface TransactionMetadataInput {
+  description?: string;
+  counterparty?: string;
+  category?: TransactionCategory;
+}
+
+export interface TransactionCorrectInput {
+  reason: string;
+  amountPaise?: number;
+  category?: TransactionCategory;
+  description?: string;
+  counterparty?: string;
+  date?: string;
 }
 
 export interface AddTransactionResult extends ActionResult {

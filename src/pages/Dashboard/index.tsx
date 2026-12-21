@@ -2,7 +2,6 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   CalendarDays,
-  FlaskConical,
   PiggyBank,
   Plus,
 } from 'lucide-react';
@@ -11,6 +10,7 @@ import { Link } from 'react-router-dom';
 
 import { BudgetSnapshot } from '@/components/dashboard/BudgetSnapshot';
 import { BalanceHero } from '@/components/dashboard/BalanceHero';
+import { DataStatusBadge } from '@/components/layout/DataStatusBadge';
 import { CashFlowChart } from '@/components/dashboard/CashFlowChart';
 import { RecentTransactionsCard } from '@/components/dashboard/RecentTransactionsCard';
 import { SavingsOverview } from '@/components/dashboard/SavingsOverview';
@@ -21,7 +21,6 @@ import { AddTransactionDialog } from '@/components/transactions/AddTransactionDi
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useFinance } from '@/context/finance-context';
-import { DEMO_TODAY } from '@/data/demo/finance';
 import {
   getBucketBalances,
   getBucketGoal,
@@ -33,10 +32,10 @@ import {
   getTotalsForPeriod,
 } from '@/utils/finance';
 import { shiftPeriodId } from '@/utils/financialPeriods';
-import { formatDateLong, formatINR, occurredAtFromDateInput } from '@/utils/format';
+import { formatINR } from '@/utils/format';
 
 export default function DashboardPage() {
-  const { state, selectedPeriod, currentPeriod } = useFinance();
+  const { state, selectedPeriod, currentPeriod, mode } = useFinance();
   const [addOpen, setAddOpen] = useState(false);
 
   const isCurrentPeriod = selectedPeriod.id === currentPeriod.id;
@@ -51,7 +50,10 @@ export default function DashboardPage() {
   const spending = getCategorySpending(periodTransactions);
   const budgets = getBudgetProgressList(state, selectedPeriod.id);
   const buckets = getBucketBalances(state);
-  const trend = useMemo(() => getMonthlyTrend(state), [state]);
+  const trend = useMemo(
+    () => getMonthlyTrend(state, selectedPeriod.id),
+    [selectedPeriod.id, state],
+  );
 
   const activeDreams = state.wishlist.filter((item) => item.purchaseStatus !== 'purchased');
   const dreamTarget = activeDreams.reduce((sum, item) => sum + item.pricePaise, 0);
@@ -75,10 +77,7 @@ export default function DashboardPage() {
         }
         meta={
           <>
-            <Badge variant="orange">
-              <FlaskConical className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-              Demo snapshot · {formatDateLong(occurredAtFromDateInput(DEMO_TODAY, '09:00'))}
-            </Badge>
+            <DataStatusBadge demoLabel="Demo snapshot" />
             <Badge variant="outline">
               <CalendarDays className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
               {selectedPeriod.rangeLabel}
@@ -108,6 +107,8 @@ export default function DashboardPage() {
           period={selectedPeriod}
           isCurrentPeriod={isCurrentPeriod}
           priorBankBalancePaise={priorSummary?.bankBalancePaise ?? null}
+          accountName={state.account.name}
+          isDemo={mode === 'demo'}
         />
 
         <div className="grid gap-4 sm:col-span-2 sm:grid-cols-3 xl:col-span-3">

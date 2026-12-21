@@ -2,7 +2,6 @@ import {
   CircleAlert,
   CircleCheck,
   Clock3,
-  FlaskConical,
   Info,
   Plus,
   SlidersHorizontal,
@@ -12,7 +11,9 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { AddBudgetDialog } from '@/components/budgets/AddBudgetDialog';
 import { AdjustBudgetDialog } from '@/components/budgets/AdjustBudgetDialog';
+import { DataStatusBadge } from '@/components/layout/DataStatusBadge';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { AddTransactionDialog } from '@/components/transactions/AddTransactionDialog';
 import { CategoryIcon } from '@/components/transactions/category-icon';
@@ -23,14 +24,14 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Progress } from '@/components/ui/progress';
 import { useFinance } from '@/context/finance-context';
 import {
+  BUDGET_CATEGORIES,
   BUDGET_STATUS_META,
   CATEGORY_META,
 } from '@/data/demo/categories';
-import { DEMO_TODAY } from '@/data/demo/finance';
 import { cn } from '@/lib/utils';
 import type { BudgetProgress, BudgetStatus } from '@/types/finance';
 import { getBudgetProgressList } from '@/utils/finance';
-import { formatDateLong, formatINR, formatPercent, occurredAtFromDateInput } from '@/utils/format';
+import { formatINR, formatPercent } from '@/utils/format';
 
 const STATUS_ICONS: Record<BudgetStatus, LucideIcon> = {
   normal: CircleCheck,
@@ -52,6 +53,12 @@ function BudgetCard({
   const statusMeta = BUDGET_STATUS_META[progress.status];
   const StatusIcon = STATUS_ICONS[progress.status];
   const isOverspent = progress.status === 'overspent';
+  // Backend warning levels distinguish 70% informational from 90% warning.
+  const badgeLabel =
+    progress.warningLevel === 'warning' ? 'Close to limit' : statusMeta.label;
+  const alertCopy = isOverspent
+    ? 'Spending is still accepted. Financer flags this as a warning, never as a block.'
+    : progress.warningMessage ?? statusMeta.hint;
 
   const remainingCopy = isOverspent
     ? `Over by ${formatINR(Math.abs(progress.remainingPaise))}`
@@ -87,7 +94,7 @@ function BudgetCard({
           )}
         >
           <StatusIcon className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-          {statusMeta.label}
+          {badgeLabel}
         </span>
       </div>
 
@@ -106,7 +113,7 @@ function BudgetCard({
           value={progress.ratio}
           label={`${categoryMeta.label} budget: ${formatPercent(progress.ratio)} used — ${statusMeta.label}`}
           color={statusMeta.barColor}
-          markerAt={0.75}
+          markerAt={0.7}
           className="h-2.5"
         />
         <div className="mt-2.5 flex items-center justify-between gap-3 text-[12px]">
@@ -134,16 +141,12 @@ function BudgetCard({
         )}
       >
         <StatusIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-        <p>
-          {isOverspent
-            ? 'Spending is still accepted. Financer flags this as a warning, never as a block.'
-            : statusMeta.hint}
-        </p>
+        <p>{alertCopy}</p>
       </div>
 
       <div className="mt-5 flex items-center justify-between gap-3 border-t border-black/[0.06] pt-4">
         <span className="text-[11.5px] font-medium text-[#8A857E]">
-          Marker shows the 75% watch point
+          Marker shows the 70% watch point
         </span>
         <Button variant="outline" size="sm" onClick={onAdjust} className="bg-white/80">
           <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
@@ -155,20 +158,28 @@ function BudgetCard({
 }
 
 export default function BudgetsPage() {
-  const { state, selectedPeriod } = useFinance();
+  const { state, selectedPeriod, mode } = useFinance();
   const [addOpen, setAddOpen] = useState(false);
+  const [budgetAddOpen, setBudgetAddOpen] = useState(false);
   const [editing, setEditing] = useState<BudgetProgress | null>(null);
 
   const items = useMemo(
     () => getBudgetProgressList(state, selectedPeriod.id),
     [state, selectedPeriod.id],
   );
+  const availableCategories = useMemo(
+    () =>
+      BUDGET_CATEGORIES.filter(
+        (category) => !items.some((item) => item.budget.category === category),
+      ),
+    [items],
+  );
 
   const totalLimit = items.reduce((sum, item) => sum + item.budget.limitPaise, 0);
   const totalSpent = items.reduce((sum, item) => sum + item.spentPaise, 0);
   const remaining = totalLimit - totalSpent;
   const overallRatio = totalLimit > 0 ? totalSpent / totalLimit : 0;
-  const overallColor = overallRatio > 1 ? '#D14343' : overallRatio >= 0.75 ? '#D98A1C' : '#F47738';
+  const overallColor = overallRatio > 1 ? '#D14343' : overallRatio >= 0.7 ? '#D98A1C' : '#F47738';
 
   const statusCounts = useMemo(() => {
     const counts: Record<BudgetStatus, number> = {
@@ -188,29 +199,34 @@ export default function BudgetsPage() {
         description="Give every category a monthly limit, see how much room is left, and get a nudge as you approach the edge. Financer warns — it never stops you from spending."
         meta={
           <>
-            <Badge variant="orange">
-              <FlaskConical className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-              Demo plan · {formatDateLong(occurredAtFromDateInput(DEMO_TODAY, '09:00'))}
-            </Badge>
+            <DataStatusBadge demoLabel="Demo plan" />
             <Badge variant="outline">
               {selectedPeriod.label} · {selectedPeriod.rangeLabel}
             </Badge>
           </>
         }
         actions={
-          <Button onClick={() => setAddOpen(true)}>
-            <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
-            Add transaction
-          </Button>
+          <>
+            {mode === 'live' && availableCategories.length > 0 ? (
+              <Button variant="outline" onClick={() => setBudgetAddOpen(true)}>
+                <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+                Add budget
+              </Button>
+            ) : null}
+            <Button onClick={() => setAddOpen(true)}>
+              <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+              Add transaction
+            </Button>
+          </>
         }
       />
 
       <div className="flex items-start gap-2.5 rounded-[18px] border border-[#F1E3D6] bg-[#FFF8F2] px-4 py-3 text-[12.5px] leading-relaxed text-[#6E4A34]">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B54311]" strokeWidth={1.9} aria-hidden="true" />
         <p>
-          Budgets are calculated on the frontend from demo debits only — transfers to savings never
-          touch them. Add a debit above a limit to see an in-app warning while the transaction is
-          still accepted.
+          {mode === 'demo'
+            ? 'Budgets are calculated on the frontend from demo debits only — transfers to savings never touch them. Add a debit above a limit to see an in-app warning while the transaction is still accepted.'
+            : 'Budgets and warning levels come from the backend ledger. Only posted debits count — transfers to savings never touch them, and spending past a limit is still accepted with an overspending warning.'}
         </p>
       </div>
 
@@ -219,6 +235,14 @@ export default function BudgetsPage() {
           icon={Wallet}
           title="No budget plan for this period"
           description="There are no category budgets to show for this financial period yet."
+          action={
+            mode === 'live' && availableCategories.length > 0 ? (
+              <Button size="sm" onClick={() => setBudgetAddOpen(true)}>
+                <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+                Create a budget
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <>
@@ -256,7 +280,7 @@ export default function BudgetsPage() {
                   value={overallRatio}
                   label={`Overall budget used: ${formatPercent(overallRatio)}`}
                   color={overallColor}
-                  markerAt={0.75}
+                  markerAt={0.7}
                   className="mt-5 h-3"
                 />
 
@@ -280,7 +304,7 @@ export default function BudgetsPage() {
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[#8A857E]">
                     <span className="inline-block h-2 w-px bg-[#B9B1A6]" aria-hidden="true" />
-                    75% watch marker
+                    70% watch marker
                   </span>
                 </div>
 
@@ -373,7 +397,9 @@ export default function BudgetsPage() {
                 </p>
               </div>
               <span className="text-[11.5px] font-medium text-[#8A857E]">
-                Frontend-only calculations until backend validation arrives
+                {mode === 'demo'
+                  ? 'Frontend-only calculations in demo mode'
+                  : 'Backend-validated budgets and thresholds'}
               </span>
             </div>
 
@@ -391,6 +417,11 @@ export default function BudgetsPage() {
       )}
 
       <AddTransactionDialog open={addOpen} onOpenChange={setAddOpen} />
+      <AddBudgetDialog
+        open={budgetAddOpen}
+        onOpenChange={setBudgetAddOpen}
+        availableCategories={availableCategories}
+      />
       <AdjustBudgetDialog
         open={editing !== null}
         onOpenChange={(open) => {

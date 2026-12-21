@@ -1,7 +1,8 @@
-import { FlaskConical, PiggyBank, Plus, ShieldCheck, Sparkles } from 'lucide-react';
+import { PiggyBank, Plus, ShieldCheck, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
+import { DataStatusBadge } from '@/components/layout/DataStatusBadge';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { AddContributionDialog } from '@/components/savings/AddContributionDialog';
 import { BigBucketCard } from '@/components/savings/BigBucketCard';
@@ -11,10 +12,9 @@ import { WithdrawEmergencyDialog } from '@/components/savings/WithdrawEmergencyD
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useFinance } from '@/context/finance-context';
-import { DEMO_TODAY } from '@/data/demo/finance';
 import type { SavingsBucketId } from '@/types/finance';
 import { getBucketBalances } from '@/utils/finance';
-import { formatDateLong, formatINR, formatPercent, occurredAtFromDateInput } from '@/utils/format';
+import { formatINR, formatPercent } from '@/utils/format';
 
 interface ContributionTarget {
   bucket: SavingsBucketId;
@@ -22,7 +22,7 @@ interface ContributionTarget {
 }
 
 export default function SavingsCentrePage() {
-  const { state } = useFinance();
+  const { state, mode } = useFinance();
   const [target, setTarget] = useState<ContributionTarget | null>(null);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const buckets = getBucketBalances(state);
@@ -49,10 +49,7 @@ export default function SavingsCentrePage() {
         description="Three separate buckets, three different jobs: wishlist dreams, one bigger target and a no-questions-asked emergency cushion. Money moves between them as internal transfers — never as spending."
         meta={
           <>
-            <Badge variant="orange">
-              <FlaskConical className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-              Demo balances · {formatDateLong(occurredAtFromDateInput(DEMO_TODAY, '09:00'))}
-            </Badge>
+            <DataStatusBadge demoLabel="Demo balances" />
             <Badge variant="outline">Buckets stay independent</Badge>
           </>
         }
@@ -167,8 +164,9 @@ export default function SavingsCentrePage() {
       </section>
 
       <p className="px-1 text-[11.5px] leading-relaxed text-[#8A857E]">
-        All balances on this page are fictional demo figures held in browser memory. A backend
-        ledger and database will replace this in a later milestone.
+        {mode === 'demo'
+          ? 'All balances on this page are fictional demo figures held in browser memory. Switch to Live API in the top bar to use the backend ledger and database.'
+          : 'All balances on this page are confirmed from your local Financer backend ledger and stored in PostgreSQL. Savings movements are atomic internal transfers.'}
       </p>
 
       <AddContributionDialog

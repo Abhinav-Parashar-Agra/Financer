@@ -4,7 +4,6 @@ import {
   CalendarRange,
   Coins,
   Database,
-  FlaskConical,
   KeyRound,
   Palette,
   RotateCcw,
@@ -14,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 
+import { DataStatusBadge } from '@/components/layout/DataStatusBadge';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { AppearancePanel } from '@/components/settings/AppearancePanel';
 import { DataManagementPanel } from '@/components/settings/DataManagementPanel';
@@ -37,9 +37,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useFinance } from '@/context/finance-context';
-import { DEMO_TODAY } from '@/data/demo/finance';
 import { cn } from '@/lib/utils';
-import { formatDateLong, occurredAtFromDateInput } from '@/utils/format';
+import { formatDateTime } from '@/utils/format';
 
 type SettingsSection =
   | 'profile'
@@ -75,7 +74,7 @@ const SETTINGS_NAV: SettingsNavItem[] = [
 ];
 
 export default function SettingsPage() {
-  const { resetDemo } = useFinance();
+  const { resetDemo, mode, isStale, lastSyncedAt, liveStatus } = useFinance();
   const [section, setSection] = useState<SettingsSection>('profile');
   const [resetOpen, setResetOpen] = useState(false);
 
@@ -90,14 +89,25 @@ export default function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Settings"
-        description="Shape how Financer looks and behaves, and see exactly how your privacy and demo data are handled. Every preference here is in-memory for this milestone."
+        description={
+          mode === 'demo'
+            ? 'Shape how Financer looks and behaves, and see exactly how your privacy and demo data are handled. Every preference in demo mode is in-memory.'
+            : 'Shape how Financer looks and behaves, and see how live mode stores your data. Profile and preference changes are saved to your local Financer database.'
+        }
         meta={
           <>
-            <Badge variant="orange">
-              <FlaskConical className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-              Demo workspace · {formatDateLong(occurredAtFromDateInput(DEMO_TODAY, '09:00'))}
-            </Badge>
-            <Badge variant="outline">In-memory only · resets on refresh</Badge>
+            <DataStatusBadge demoLabel="Demo workspace" liveLabel="Live workspace" />
+            {mode === 'demo' ? (
+              <Badge variant="outline">In-memory only · resets on refresh</Badge>
+            ) : (
+              <Badge variant={isStale ? 'amber' : 'outline'}>
+                {isStale
+                  ? `Stale · last confirmed ${lastSyncedAt ? formatDateTime(lastSyncedAt) : 'unknown'}`
+                  : liveStatus === 'ready'
+                    ? 'Local PostgreSQL · confirmed'
+                    : `Local API · ${liveStatus}`}
+              </Badge>
+            )}
           </>
         }
       />
@@ -137,7 +147,11 @@ export default function SettingsPage() {
                             active ? 'text-[#9A5A38]' : 'text-[#8A857E]',
                           )}
                         >
-                          {item.hint}
+                          {item.id === 'data'
+                            ? mode === 'demo'
+                              ? 'In-memory demo data'
+                              : 'Local PostgreSQL'
+                            : item.hint}
                         </span>
                       </span>
                     </button>
@@ -170,6 +184,7 @@ export default function SettingsPage() {
                 {section === 'data' ? (
                   <DataManagementPanel onRequestReset={() => setResetOpen(true)} />
                 ) : null}
+                {/* Auth panel unchanged: Day 4 OAuth is not implemented today. */}
                 {section === 'auth' ? <AuthenticationPanel /> : null}
               </motion.div>
             </AnimatePresence>
