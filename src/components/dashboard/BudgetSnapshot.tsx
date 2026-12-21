@@ -25,7 +25,7 @@ export function BudgetSnapshot({
   const totalLimit = items.reduce((sum, item) => sum + item.budget.limitPaise, 0);
   const totalSpent = items.reduce((sum, item) => sum + item.spentPaise, 0);
   const overallRatio = totalLimit > 0 ? totalSpent / totalLimit : 0;
-  const overallColor = overallRatio > 1 ? '#D14343' : overallRatio >= 0.75 ? '#D98A1C' : '#F47738';
+  const overallColor = overallRatio > 1 ? '#D14343' : overallRatio >= 0.7 ? '#D98A1C' : '#F47738';
 
   return (
     <Card className={cn('flex h-full flex-col lg:col-span-4', className)}>
@@ -72,7 +72,7 @@ export function BudgetSnapshot({
             value={overallRatio}
             label={`Overall budget used: ${formatPercent(overallRatio)}`}
             color={overallColor}
-            markerAt={0.75}
+            markerAt={0.7}
             className="mt-3"
           />
 
@@ -101,7 +101,7 @@ export function BudgetSnapshot({
                       value={item.ratio}
                       label={`${meta.label} budget: ${formatPercent(item.ratio)} used — ${status.label}`}
                       color={status.barColor}
-                      markerAt={0.75}
+                      markerAt={0.7}
                       className="h-1.5 flex-1"
                     />
                     <span

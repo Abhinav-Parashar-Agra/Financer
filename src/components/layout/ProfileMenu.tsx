@@ -14,7 +14,7 @@ import { useFinance } from '@/context/finance-context';
 import { initialsOf } from '@/utils/format';
 
 export function ProfileMenu() {
-  const { state } = useFinance();
+  const { state, mode } = useFinance();
   const navigate = useNavigate();
   const { user } = state;
 
@@ -23,7 +23,7 @@ export function ProfileMenu() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`Account menu for ${user.fullName} (fictional demo profile)`}
+          aria-label={`Account menu for ${user.fullName} (${mode === 'demo' ? 'fictional demo profile' : 'local live account'})`}
           className="flex shrink-0 items-center gap-2.5 rounded-full p-0.5 text-left transition-colors hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C94F16]/35 lg:pr-2.5"
         >
           <span className="font-display inline-flex h-9 w-9 items-center justify-center rounded-full bg-[linear-gradient(140deg,#FFE7D8_0%,#FFD0B3_100%)] text-[12.5px] font-bold text-[#7A320D] ring-2 ring-white">
@@ -34,7 +34,7 @@ export function ProfileMenu() {
               {user.fullName}
             </span>
             <span className="text-[10.5px] leading-tight font-medium text-[#8C8881]">
-              Demo profile
+              {mode === 'demo' ? 'Demo profile' : 'Local account'}
             </span>
           </span>
           <ChevronDown
@@ -77,8 +77,9 @@ export function ProfileMenu() {
         <div className="flex items-start gap-2 px-2.5 py-2 text-[11.5px] leading-relaxed text-[#77736D]">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B54311]" aria-hidden="true" />
           <span>
-            Fictional demo profile. No sign-in is connected and nothing is saved to an
-            account.
+            {mode === 'demo'
+              ? 'Fictional demo profile. No sign-in is connected and nothing is saved to an account.'
+              : 'Local live account. Data is stored in local PostgreSQL; Google sign-in arrives in Day 4.'}
           </span>
         </div>
       </DropdownMenuContent>

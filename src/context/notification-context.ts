@@ -30,7 +30,8 @@ export interface NotificationContextValue {
   notify: (input: NotificationInput) => void;
   markAsRead: (id: string) => void;
   markAllAsRead: () => void;
-  resetNotifications: () => void;
+  /** Reset to the demo seed notifications, or replace with a specific list (e.g. []). */
+  resetNotifications: (next?: AppNotification[]) => void;
 }
 
 export const NotificationContext = createContext<NotificationContextValue | null>(null);

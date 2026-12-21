@@ -2,6 +2,7 @@ import { PanelLeftClose, PanelLeftOpen, ShieldCheck, X } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 
 import { BrandMark, BrandWordmark } from '@/components/layout/BrandMark';
+import { useFinance } from '@/context/finance-context';
 import { NAV_GROUPS } from '@/routes/navigation';
 import { cn } from '@/lib/utils';
 
@@ -18,6 +19,7 @@ export function SidebarContent({
   onNavigate,
   onRequestClose,
 }: SidebarContentProps) {
+  const { mode } = useFinance();
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <div
@@ -140,11 +142,19 @@ export function SidebarContent({
       <div className={cn('shrink-0', collapsed ? 'flex justify-center px-3 pb-5' : 'px-4 pb-4')}>
         {collapsed ? (
           <span
-            title="Private by design — demo data stays in this tab"
+            title={
+              mode === 'demo'
+                ? 'Private by design — demo data stays in this tab'
+                : 'Private by design — live data stays in local PostgreSQL'
+            }
             className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-[#F0E3D7] bg-[#FFF3EA] text-[#B54311]"
           >
             <ShieldCheck className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
-            <span className="sr-only">Private by design. Demo data stays in this tab.</span>
+            <span className="sr-only">
+              {mode === 'demo'
+                ? 'Private by design. Demo data stays in this tab.'
+                : 'Private by design. Live data stays in local PostgreSQL.'}
+            </span>
           </span>
         ) : (
           <div className="relative overflow-hidden rounded-[20px] border border-[#F0E3D7] bg-[linear-gradient(155deg,#FFF9F4_0%,#FFF0E5_100%)] p-4">
@@ -159,7 +169,9 @@ export function SidebarContent({
               <div className="min-w-0">
                 <p className="text-[13px] font-bold text-[#3A2317]">Private by design</p>
                 <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#7A5E4D]">
-                  Demo mode. Sample data lives in this tab only and resets on refresh.
+                  {mode === 'demo'
+                    ? 'Demo mode. Sample data lives in this tab only and resets on refresh.'
+                    : 'Live mode. Data stays in your local PostgreSQL database on this machine.'}
                 </p>
               </div>
             </div>

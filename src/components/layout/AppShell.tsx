@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 
 import { SidebarContent } from '@/components/layout/Sidebar';
+import { StaleDataBanner } from '@/components/layout/StaleDataBanner';
 import { Topbar } from '@/components/layout/Topbar';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { ToastViewport } from '@/components/ui/toast-viewport';
@@ -10,7 +11,7 @@ import { useFinance } from '@/context/finance-context';
 import { cn } from '@/lib/utils';
 
 export function AppShell() {
-  const { state } = useFinance();
+  const { state, mode } = useFinance();
   const { reduceMotion } = state.preferences;
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -62,14 +63,23 @@ export function AppShell() {
             className="flex-1 px-4 pb-10 outline-none sm:px-6 xl:px-8 2xl:px-10"
           >
             <div className="mx-auto w-full max-w-[1480px] pt-6 lg:pt-8">
+              <StaleDataBanner />
               <Outlet />
             </div>
           </main>
           <footer className="px-4 pb-6 sm:px-6 xl:px-8 2xl:px-10">
             <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-1.5 border-t border-[#ECE8E1] pt-4 text-[11.5px] leading-relaxed text-[#8A857E] sm:flex-row sm:items-center sm:justify-between">
-              <p>
-                Financer frontend preview · Fictional demo data only · No backend connected yet
-              </p>
+              {mode === 'demo' ? (
+                <p>
+                  Financer demo mode · Fictional demo data only · Live API is available from the
+                  data-source switch
+                </p>
+              ) : (
+                <p>
+                  Financer live mode · Local Financer API + PostgreSQL · Confirmed after every
+                  refresh
+                </p>
+              )}
               <p>Local-first · No analytics or trackers</p>
             </div>
           </footer>

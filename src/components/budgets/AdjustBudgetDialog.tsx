@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CircleAlert, Save } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -60,6 +60,7 @@ export interface AdjustBudgetDialogProps {
 
 export function AdjustBudgetDialog({ open, onOpenChange, progress }: AdjustBudgetDialogProps) {
   const { updateBudgetLimit, selectedPeriod } = useFinance();
+  const inFlightRef = useRef(false);
 
   const {
     register,
@@ -67,7 +68,7 @@ export function AdjustBudgetDialog({ open, onOpenChange, progress }: AdjustBudge
     reset,
     watch,
     setError,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<AdjustFormValues>({
     resolver: zodResolver(adjustSchema),
     defaultValues: { limit: '' },
@@ -88,17 +89,22 @@ export function AdjustBudgetDialog({ open, onOpenChange, progress }: AdjustBudge
   const previewRatio = previewLimit ? progress.spentPaise / previewLimit : null;
   const previewStatus = previewLimit ? getBudgetStatus(progress.spentPaise, previewLimit) : null;
 
-  const onSubmit = (values: AdjustFormValues) => {
+  const onSubmit = async (values: AdjustFormValues) => {
     const limitPaise = parseAmountToPaise(values.limit);
-    if (limitPaise === null) return;
-    const result = updateBudgetLimit(progress.budget.id, limitPaise);
-    if (!result.ok) {
-      const message = result.error ?? 'That budget could not be updated.';
-      setError('limit', { type: 'server', message });
-      setError('root', { type: 'server', message });
-      return;
+    if (limitPaise === null || inFlightRef.current) return;
+    inFlightRef.current = true;
+    try {
+      const result = await updateBudgetLimit(progress.budget.id, limitPaise);
+      if (!result.ok) {
+        const message = result.error ?? 'That budget could not be updated.';
+        setError('limit', { type: 'server', message: result.fieldErrors?.limit ?? message });
+        setError('root', { type: 'server', message });
+        return;
+      }
+      onOpenChange(false);
+    } finally {
+      inFlightRef.current = false;
     }
-    onOpenChange(false);
   };
 
   return (
@@ -183,9 +189,9 @@ export function AdjustBudgetDialog({ open, onOpenChange, progress }: AdjustBudge
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit">
+            <Button type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>
               <Save className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-              Save budget
+              {isSubmitting ? 'Saving…' : 'Save budget'}
             </Button>
           </DialogFooter>
         </form>

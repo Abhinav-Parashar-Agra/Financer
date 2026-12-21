@@ -34,7 +34,7 @@ const IS_MAC =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 export function SearchCommand() {
-  const { state } = useFinance();
+  const { state, mode } = useFinance();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -151,8 +151,8 @@ export function SearchCommand() {
       >
         <DialogTitle className="sr-only">Search Financer</DialogTitle>
         <DialogDescription className="sr-only">
-          Search for pages, fictional demo transactions, merchants and categories. Use arrow
-          keys to move and Enter to open a result.
+          Search for pages, {mode === 'demo' ? 'fictional demo' : 'confirmed'} transactions,
+          merchants and categories. Use arrow keys to move and Enter to open a result.
         </DialogDescription>
 
         <div className="flex items-center gap-3 border-b border-[#EFEAE3] px-4 py-3.5 sm:px-5">
@@ -197,7 +197,7 @@ export function SearchCommand() {
               compact
               icon={Search}
               title="No matches found"
-              description={`Nothing in pages or demo transactions matches “${query.trim()}”. Try a shorter word like “Zomato” or “savings”.`}
+              description={`Nothing in pages or ${mode === 'demo' ? 'demo ' : ''}transactions matches “${query.trim()}”. Try a shorter word like “Zomato” or “savings”.`}
               className="border-0 bg-transparent"
             />
           ) : (
@@ -251,7 +251,7 @@ export function SearchCommand() {
               {transactionMatches.length > 0 ? (
                 <div className={pageMatches.length > 0 ? 'mt-2 border-t border-[#F1ECE5] pt-2' : ''}>
                   <p className="px-2.5 pt-1.5 pb-1.5 text-[11px] font-semibold text-[#8C8881]">
-                    Demo transactions
+                    {mode === 'demo' ? 'Demo transactions' : 'Confirmed transactions'}
                   </p>
                   {transactionMatches.map((transaction, localIndex) => {
                     const index = transactionOffset + localIndex;

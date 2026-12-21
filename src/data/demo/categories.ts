@@ -110,7 +110,7 @@ export interface BudgetStatusMeta {
 export const BUDGET_STATUS_META: Record<BudgetStatus, BudgetStatusMeta> = {
   normal: {
     label: 'On track',
-    hint: 'Under 75% of the budget used',
+    hint: 'Under 70% of the budget used',
     barColor: '#F47738',
     textColor: '#1B7451',
     badgeClass: 'bg-[#EAF6F0] text-[#1B7451]',
@@ -118,7 +118,7 @@ export const BUDGET_STATUS_META: Record<BudgetStatus, BudgetStatusMeta> = {
   },
   approaching: {
     label: 'Watch',
-    hint: '75% or more used — slow down a little',
+    hint: '70% or more used — slow down a little',
     barColor: '#D98A1C',
     textColor: '#8A5A00',
     badgeClass: 'bg-[#FFF4D9] text-[#8A5A00]',
@@ -142,7 +142,8 @@ export const BUDGET_STATUS_META: Record<BudgetStatus, BudgetStatusMeta> = {
   },
 };
 
-export const BUDGET_APPROACHING_THRESHOLD = 0.75;
+/** Matches the Day 2 backend contract: approaching begins at 70% used. */
+export const BUDGET_APPROACHING_THRESHOLD = 0.7;
 
 export function isBudgetCategory(value: string): value is BudgetCategory {
   return (BUDGET_CATEGORIES as string[]).includes(value);

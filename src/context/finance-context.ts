@@ -3,31 +3,82 @@ import { createContext, useContext } from 'react';
 import type {
   ActionResult,
   AddTransactionResult,
+  BudgetCategory,
   ContributionInput,
   DreamDraft,
+  FinanceDataSource,
   FinanceState,
   FinancialPeriod,
+  MutationOptions,
   NewTransactionInput,
+  TransactionCorrectInput,
+  TransactionMetadataInput,
   User,
   UserPreferences,
   WithdrawalInput,
 } from '@/types/finance';
 
+export type FinanceMode = FinanceDataSource;
+
+export type LiveDataStatus =
+  | 'idle'
+  | 'connecting'
+  | 'ready'
+  | 'unauthorized'
+  | 'empty'
+  | 'unavailable'
+  | 'offline'
+  | 'error';
+
 export interface FinanceContextValue {
   state: FinanceState;
   selectedPeriod: FinancialPeriod;
   currentPeriod: FinancialPeriod;
+  /** Today in the active data source's timezone. */
+  today: string;
+  /** Active data source: in-memory demo sample or backend-confirmed live API. */
+  mode: FinanceMode;
+  liveStatus: LiveDataStatus;
+  liveError: string | null;
+  liveErrorCode: string | null;
+  /** ISO timestamp of the last fully confirmed live snapshot. */
+  lastSyncedAt: string | null;
+  /** True when the last live refresh failed and displayed live data is not confirmed current. */
+  isStale: boolean;
+  /** True only when live mode has a loaded backend snapshot to display. */
+  hasLiveSnapshot: boolean;
+  /** True while a live refresh is in flight (initial connect or manual/after-write refresh). */
+  isRefreshing: boolean;
+  setMode: (mode: FinanceMode) => void;
+  refreshLive: () => Promise<boolean>;
   setSelectedPeriod: (periodId: string) => void;
-  addTransaction: (input: NewTransactionInput) => AddTransactionResult;
-  addContribution: (input: ContributionInput) => ActionResult;
-  withdrawEmergency: (input: WithdrawalInput) => ActionResult;
-  addDream: (draft: DreamDraft) => ActionResult;
-  updateDream: (id: string, draft: DreamDraft) => ActionResult;
-  removeDream: (id: string) => ActionResult;
-  updateBigTarget: (targetPaise: number) => ActionResult;
-  updateBudgetLimit: (budgetId: string, limitPaise: number) => ActionResult;
-  updatePreferences: (patch: Partial<UserPreferences>) => void;
-  updateProfile: (patch: Pick<User, 'fullName' | 'email' | 'college' | 'course'>) => ActionResult;
+  addTransaction: (input: NewTransactionInput, options?: MutationOptions) => Promise<AddTransactionResult>;
+  updateTransaction: (
+    id: string,
+    patch: TransactionMetadataInput,
+  ) => Promise<ActionResult>;
+  reverseTransaction: (
+    id: string,
+    reason: string,
+    options?: MutationOptions,
+  ) => Promise<ActionResult>;
+  correctTransaction: (
+    id: string,
+    input: TransactionCorrectInput,
+    options?: MutationOptions,
+  ) => Promise<ActionResult>;
+  addContribution: (input: ContributionInput, options?: MutationOptions) => Promise<ActionResult>;
+  withdrawEmergency: (input: WithdrawalInput, options?: MutationOptions) => Promise<ActionResult>;
+  addDream: (draft: DreamDraft) => Promise<ActionResult>;
+  updateDream: (id: string, draft: DreamDraft) => Promise<ActionResult>;
+  removeDream: (id: string, options?: MutationOptions) => Promise<ActionResult>;
+  updateBigTarget: (targetPaise: number) => Promise<ActionResult>;
+  addBudget: (category: BudgetCategory, limitPaise: number) => Promise<ActionResult>;
+  updateBudgetLimit: (budgetId: string, limitPaise: number) => Promise<ActionResult>;
+  updatePreferences: (patch: Partial<UserPreferences>) => Promise<ActionResult>;
+  updateProfile: (
+    patch: Pick<User, 'fullName' | 'email' | 'college' | 'course'>,
+  ) => Promise<ActionResult>;
   resetDemo: () => void;
 }
 

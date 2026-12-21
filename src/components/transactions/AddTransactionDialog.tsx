@@ -7,7 +7,7 @@ import {
   Info,
   Plus,
 } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -35,7 +35,7 @@ import {
   CATEGORY_META,
   INCOME_CATEGORIES,
 } from '@/data/demo/categories';
-import { DEMO_TODAY } from '@/data/demo/finance';
+import { createIdempotencyKey } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import type { TransactionCategory } from '@/types/finance';
 import { formatINR, MAX_AMOUNT_PAISE, parseAmountToPaise } from '@/utils/format';
@@ -139,14 +139,15 @@ export interface AddTransactionDialogProps {
 }
 
 export function AddTransactionDialog({ open, onOpenChange }: AddTransactionDialogProps) {
-  const { state, selectedPeriod, currentPeriod, addTransaction } = useFinance();
+  const { state, selectedPeriod, currentPeriod, today, mode, addTransaction } = useFinance();
   const isCurrentPeriod = selectedPeriod.id === currentPeriod.id;
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   const activeDreams = state.wishlist.filter(
     (item) => item.purchaseStatus !== 'purchased' && item.savedPaise < item.pricePaise,
   );
   const defaultGoalId = activeDreams[0]?.id ?? '';
-  const defaultDate = isCurrentPeriod ? DEMO_TODAY : selectedPeriod.startDate;
+  const defaultDate = isCurrentPeriod ? today : selectedPeriod.startDate;
 
   const getDefaults = (): TransactionFormValues => ({
     type: 'debit',
@@ -180,7 +181,11 @@ export function AddTransactionDialog({ open, onOpenChange }: AddTransactionDialo
   const category = watch('category');
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      idempotencyKeyRef.current = null;
+      return;
+    }
+    idempotencyKeyRef.current = null;
     reset({
       type: 'debit',
       amount: '',
@@ -193,7 +198,7 @@ export function AddTransactionDialog({ open, onOpenChange }: AddTransactionDialo
     });
   }, [open, defaultDate, defaultGoalId, reset]);
 
-  const maxDate = selectedPeriod.endDate < DEMO_TODAY ? selectedPeriod.endDate : DEMO_TODAY;
+  const maxDate = selectedPeriod.endDate < today ? selectedPeriod.endDate : today;
 
   const categoryOptions: TransactionCategory[] =
     type === 'credit' ? [...INCOME_CATEGORIES] : [...BUDGET_CATEGORIES];
@@ -213,45 +218,69 @@ export function AddTransactionDialog({ open, onOpenChange }: AddTransactionDialo
     }
   };
 
-  const onSubmit = (values: TransactionFormValues) => {
+  const onSubmit = async (values: TransactionFormValues) => {
     const amountPaise = parseAmountToPaise(values.amount);
     if (amountPaise === null) return;
 
+    // One key per dialog submission session; retries reuse it so the backend
+    // can safely replay instead of creating a duplicate entry.
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = createIdempotencyKey();
+    }
+    const options = { idempotencyKey: idempotencyKeyRef.current };
+
     let result;
     if (values.type === 'transfer') {
-      result = addTransaction({
-        type: 'transfer',
-        amountPaise,
-        destination: (values.destination ?? 'big') as 'dream' | 'big' | 'emergency',
-        goalId: values.destination === 'dream' ? values.goalId : undefined,
-        description: values.description,
-        date: values.date,
-        periodId: selectedPeriod.id,
-      });
+      result = await addTransaction(
+        {
+          type: 'transfer',
+          amountPaise,
+          destination: (values.destination ?? 'big') as 'dream' | 'big' | 'emergency',
+          goalId: values.destination === 'dream' ? values.goalId : undefined,
+          description: values.description,
+          date: values.date,
+          periodId: selectedPeriod.id,
+        },
+        options,
+      );
     } else {
-      result = addTransaction({
-        type: values.type,
-        amountPaise,
-        category: values.category as TransactionCategory,
-        description: values.description,
-        counterparty: values.counterparty ?? '',
-        date: values.date,
-        periodId: selectedPeriod.id,
-      });
+      result = await addTransaction(
+        {
+          type: values.type,
+          amountPaise,
+          category: values.category as TransactionCategory,
+          description: values.description,
+          counterparty: values.counterparty ?? '',
+          date: values.date,
+          periodId: selectedPeriod.id,
+        },
+        options,
+      );
     }
 
     if (!result.ok) {
       const message = result.error ?? 'That transaction could not be added.';
-      const lower = message.toLowerCase();
-      if (lower.includes('bank balance') || lower.includes('more than') || lower.includes('fully funded')) {
-        setError('amount', { type: 'server', message });
-      } else if (lower.includes('date') || lower.includes('period')) {
-        setError('date', { type: 'server', message });
+      const fieldErrors = result.fieldErrors ?? {};
+      let matchedField = false;
+      for (const field of ['amount', 'category', 'description', 'counterparty', 'date', 'destination', 'goalId'] as const) {
+        if (fieldErrors[field]) {
+          setError(field, { type: 'server', message: fieldErrors[field] });
+          matchedField = true;
+        }
+      }
+      if (!matchedField) {
+        const lower = message.toLowerCase();
+        if (lower.includes('bank balance') || lower.includes('more than') || lower.includes('fully funded')) {
+          setError('amount', { type: 'server', message });
+        } else if (lower.includes('date') || lower.includes('period')) {
+          setError('date', { type: 'server', message });
+        }
       }
       setError('root', { type: 'server', message });
       return;
     }
 
+    idempotencyKeyRef.current = null;
     onOpenChange(false);
   };
 
@@ -572,8 +601,9 @@ export function AddTransactionDialog({ open, onOpenChange }: AddTransactionDialo
           <div className="flex items-start gap-2 rounded-[14px] bg-[#FAF8F4] px-3 py-2.5 text-[11.5px] leading-relaxed text-[#77736D]">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8C8881]" aria-hidden="true" />
             <p>
-              Changes stay in this tab and reset on refresh. Nothing is saved to a database
-              yet — this is a frontend preview.
+              {mode === 'demo'
+                ? 'Changes stay in this tab and reset on refresh. Nothing is saved to a database yet — this is a frontend preview.'
+                : 'Saved to your local Financer database through the backend. Retries reuse the same idempotency key so a slow response never creates a duplicate entry.'}
             </p>
           </div>
 
@@ -581,9 +611,9 @@ export function AddTransactionDialog({ open, onOpenChange }: AddTransactionDialo
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>
               <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
-              {submitLabel}
+              {isSubmitting ? 'Saving…' : submitLabel}
             </Button>
           </DialogFooter>
         </form>

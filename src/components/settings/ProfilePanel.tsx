@@ -28,7 +28,7 @@ const profileSchema = z.object({
 type ProfileFormValues = z.infer<typeof profileSchema>;
 
 export function ProfilePanel() {
-  const { state, updateProfile } = useFinance();
+  const { state, updateProfile, mode } = useFinance();
   const { user } = state;
 
   const {
@@ -36,7 +36,7 @@ export function ProfilePanel() {
     handleSubmit,
     watch,
     setError,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<ProfileFormValues>({
     resolver: zodResolver(profileSchema),
     defaultValues: {
@@ -51,9 +51,15 @@ export function ProfilePanel() {
   const watchedName = watch('fullName') || user.fullName;
   const watchedEmail = watch('email') || user.email;
 
-  const onSubmit = (values: ProfileFormValues) => {
-    const result = updateProfile(values);
+  const onSubmit = async (values: ProfileFormValues) => {
+    const result = await updateProfile(values);
     if (!result.ok) {
+      const fieldErrors = result.fieldErrors ?? {};
+      for (const field of ['fullName', 'email', 'college', 'course'] as const) {
+        if (fieldErrors[field]) {
+          setError(field, { type: 'server', message: fieldErrors[field] });
+        }
+      }
       setError('root', {
         type: 'server',
         message: result.error ?? 'That profile could not be updated.',
@@ -65,7 +71,11 @@ export function ProfilePanel() {
     <div>
       <PanelHeading
         title="Profile"
-        description="This is a fictional demo profile used to personalise the interface. Nothing here is tied to a real account, and Google profile sync is planned for a later milestone."
+        description={
+          mode === 'demo'
+            ? 'This is a fictional demo profile used to personalise the interface. Nothing here is tied to a real account, and Google profile sync is planned for a later milestone.'
+            : 'This profile is stored in your local Financer database. Updates are validated and saved through PATCH /me; Google profile sync is planned for a later milestone.'
+        }
       />
 
       <div className="mt-6 flex flex-col gap-4 rounded-[22px] border border-[#EFE9E1] bg-[#FCFBF9] p-4 sm:flex-row sm:items-center">
@@ -78,7 +88,7 @@ export function ProfilePanel() {
               {watchedName || 'Your name'}
             </p>
             <Badge variant="orange" size="sm">
-              Demo profile
+              {mode === 'demo' ? 'Demo profile' : 'Local account'}
             </Badge>
           </div>
           <p className="mt-0.5 truncate text-[12.5px] text-[#77736D]">
@@ -169,12 +179,13 @@ export function ProfilePanel() {
 
         <div className="flex flex-col-reverse gap-3 border-t border-[#F3EFE9] pt-5 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[11.5px] leading-relaxed text-[#8A857E]">
-            Profile edits update the header and dashboard greeting instantly, then reset on
-            refresh.
+            {mode === 'demo'
+              ? 'Profile edits update the header and dashboard greeting instantly, then reset on refresh.'
+              : 'Profile edits are saved to your local PostgreSQL database and confirmed after each save.'}
           </p>
-          <Button type="submit" className="sm:shrink-0">
+          <Button type="submit" className="sm:shrink-0" disabled={isSubmitting} aria-busy={isSubmitting}>
             <Save className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-            Save profile
+            {isSubmitting ? 'Saving…' : 'Save profile'}
           </Button>
         </div>
       </form>

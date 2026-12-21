@@ -102,8 +102,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     setNotifications((current) => current.map((item) => ({ ...item, read: true })));
   }, []);
 
-  const resetNotifications = useCallback(() => {
-    setNotifications(buildInitialNotifications());
+  const resetNotifications = useCallback((next?: AppNotification[]) => {
+    setNotifications(next ? next.map((item) => ({ ...item })) : buildInitialNotifications());
   }, []);
 
   const unreadCount = useMemo(

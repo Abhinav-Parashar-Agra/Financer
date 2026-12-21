@@ -1,6 +1,7 @@
-import { FlaskConical, Plus, Sparkles } from 'lucide-react';
+import { Plus, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { DataStatusBadge } from '@/components/layout/DataStatusBadge';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { AddContributionDialog } from '@/components/savings/AddContributionDialog';
 import { Badge } from '@/components/ui/badge';
@@ -11,9 +12,8 @@ import { DeleteDreamDialog } from '@/components/wishlist/DeleteDreamDialog';
 import { DreamCard } from '@/components/wishlist/DreamCard';
 import { DreamFormDialog } from '@/components/wishlist/DreamFormDialog';
 import { useFinance } from '@/context/finance-context';
-import { DEMO_TODAY } from '@/data/demo/finance';
 import type { WishlistItem } from '@/types/finance';
-import { formatDateLong, formatINR, formatPercent, occurredAtFromDateInput } from '@/utils/format';
+import { formatINR, formatPercent } from '@/utils/format';
 
 export default function DreamBoardPage() {
   const { state } = useFinance();
@@ -56,10 +56,7 @@ export default function DreamBoardPage() {
         description="A wishlist with a plan. Give each thing you want a price, watch your progress add up, and move money toward it whenever you can."
         meta={
           <>
-            <Badge variant="orange">
-              <FlaskConical className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-              Demo wishlist · {formatDateLong(occurredAtFromDateInput(DEMO_TODAY, '09:00'))}
-            </Badge>
+            <DataStatusBadge demoLabel="Demo wishlist" />
             <Badge variant="outline">{activeDreams.length} dreams on the board</Badge>
           </>
         }

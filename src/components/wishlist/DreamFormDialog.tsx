@@ -68,16 +68,21 @@ const dreamFormSchema = z.object({
   productUrl: z
     .string()
     .trim()
-    .max(300, 'Keep the link under 300 characters.')
+    .max(2048, 'Keep the link under 2048 characters.')
     .refine((value) => {
       if (!value) return true;
       try {
         const url = new URL(value);
-        return url.protocol === 'http:' || url.protocol === 'https:';
+        return (
+          (url.protocol === 'http:' || url.protocol === 'https:') &&
+          url.hostname.length > 0 &&
+          !url.username &&
+          !url.password
+        );
       } catch {
         return false;
       }
-    }, 'Enter a full link starting with http:// or https://.'),
+    }, 'Enter a full http:// or https:// link without embedded credentials.'),
   artwork: z.enum(ARTWORK_VALUES),
 });
 
@@ -90,7 +95,7 @@ export interface DreamFormDialogProps {
 }
 
 export function DreamFormDialog({ open, onOpenChange, dream }: DreamFormDialogProps) {
-  const { addDream, updateDream } = useFinance();
+  const { addDream, updateDream, mode } = useFinance();
   const isEditing = Boolean(dream);
 
   const {
@@ -99,7 +104,7 @@ export function DreamFormDialog({ open, onOpenChange, dream }: DreamFormDialogPr
     handleSubmit,
     reset,
     setError,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<DreamFormValues>({
     resolver: zodResolver(dreamFormSchema),
     defaultValues: {
@@ -125,7 +130,7 @@ export function DreamFormDialog({ open, onOpenChange, dream }: DreamFormDialogPr
     }
   }, [open, dream, reset]);
 
-  const onSubmit = (values: DreamFormValues) => {
+  const onSubmit = async (values: DreamFormValues) => {
     const pricePaise = parseAmountToPaise(values.price);
     if (pricePaise === null) return;
     const draft = {
@@ -134,12 +139,26 @@ export function DreamFormDialog({ open, onOpenChange, dream }: DreamFormDialogPr
       productUrl: values.productUrl.trim() || undefined,
       artwork: values.artwork as DreamArtwork,
     };
-    const result = dream ? updateDream(dream.id, draft) : addDream(draft);
+    const result = await (dream ? updateDream(dream.id, draft) : addDream(draft));
     if (!result.ok) {
       const message = result.error ?? 'That dream could not be saved.';
-      const lower = message.toLowerCase();
-      if (lower.includes('already have')) setError('name', { type: 'server', message });
-      else if (lower.includes('link')) setError('productUrl', { type: 'server', message });
+      const fieldErrors = result.fieldErrors ?? {};
+      let matched = false;
+      for (const field of ['name', 'price', 'productUrl', 'artwork'] as const) {
+        if (fieldErrors[field]) {
+          setError(field, { type: 'server', message: fieldErrors[field] });
+          matched = true;
+        }
+      }
+      if (!matched) {
+        const lower = message.toLowerCase();
+        if (lower.includes('already') || lower.includes('name'))
+          setError('name', { type: 'server', message });
+        else if (lower.includes('link') || lower.includes('url'))
+          setError('productUrl', { type: 'server', message });
+        else if (lower.includes('price') || lower.includes('amount'))
+          setError('price', { type: 'server', message });
+      }
       setError('root', { type: 'server', message });
       return;
     }
@@ -200,7 +219,9 @@ export function DreamFormDialog({ open, onOpenChange, dream }: DreamFormDialogPr
                 {errors.price ? (
                   <FieldError id="dream-price-error" message={errors.price.message} />
                 ) : (
-                  <FieldHint id="dream-price-hint">A fictional demo price is fine.</FieldHint>
+                  <FieldHint id="dream-price-hint">
+                    {mode === 'demo' ? 'A fictional demo price is fine.' : 'Saved as a decimal rupee amount.'}
+                  </FieldHint>
                 )}
               </div>
             </div>
@@ -295,13 +316,13 @@ export function DreamFormDialog({ open, onOpenChange, dream }: DreamFormDialogPr
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit">
+            <Button type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>
               {isEditing ? (
                 <Save className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
               ) : (
                 <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
               )}
-              {isEditing ? 'Save dream' : 'Add dream'}
+              {isSubmitting ? 'Saving…' : isEditing ? 'Save dream' : 'Add dream'}
             </Button>
           </DialogFooter>
         </form>

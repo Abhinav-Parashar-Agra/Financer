@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CircleAlert, Info, PiggyBank } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -16,7 +16,7 @@ import {
 import { FieldError, FieldHint, Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useFinance } from '@/context/finance-context';
-import { DEMO_TODAY } from '@/data/demo/finance';
+import { createIdempotencyKey } from '@/lib/api-client';
 import type { SavingsBucketId } from '@/types/finance';
 import {
   getBucketBalances,
@@ -90,7 +90,8 @@ export function AddContributionDialog({
   bucket,
   goalId,
 }: AddContributionDialogProps) {
-  const { state, currentPeriod, addContribution } = useFinance();
+  const { state, currentPeriod, today, mode, addContribution } = useFinance();
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   const bankBalance = getCurrentBankBalance(state);
   const buckets = getBucketBalances(state);
@@ -118,18 +119,19 @@ export function AddContributionDialog({
     setValue,
     setError,
     watch,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<ContributionFormValues>({
     resolver: zodResolver(contributionSchema),
-    defaultValues: { amount: '', date: DEMO_TODAY, note: '' },
+    defaultValues: { amount: '', date: today, note: '' },
     mode: 'onSubmit',
   });
 
   useEffect(() => {
+    idempotencyKeyRef.current = null;
     if (open) {
-      reset({ amount: '', date: DEMO_TODAY, note: '' });
+      reset({ amount: '', date: today, note: '' });
     }
-  }, [open, bucket, goalId, reset]);
+  }, [open, bucket, goalId, today, reset]);
 
   const enteredPaise = parseAmountToPaise(watch('amount') ?? '');
   const safeEntered = enteredPaise && enteredPaise > 0 ? enteredPaise : null;
@@ -137,31 +139,46 @@ export function AddContributionDialog({
   const presets = [500, 1000, 2000].filter((rupees) => rupees * 100 <= maxAllowed);
   const canContribute = maxAllowed > 0;
 
-  const onSubmit = (values: ContributionFormValues) => {
+  const onSubmit = async (values: ContributionFormValues) => {
     const amountPaise = parseAmountToPaise(values.amount);
     if (amountPaise === null) return;
-    const result = addContribution({
-      bucket,
-      goalId: bucket === 'dream' ? goalId : undefined,
-      amountPaise,
-      date: values.date,
-      note: values.note,
-    });
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = createIdempotencyKey();
+    }
+    const result = await addContribution(
+      {
+        bucket,
+        goalId: bucket === 'dream' ? goalId : undefined,
+        amountPaise,
+        date: values.date,
+        note: values.note,
+      },
+      { idempotencyKey: idempotencyKeyRef.current },
+    );
     if (!result.ok) {
       const message = result.error ?? 'That contribution could not be added.';
-      const lower = message.toLowerCase();
-      if (
-        lower.includes('bank balance') ||
-        lower.includes('more than') ||
-        lower.includes('fully funded')
-      ) {
-        setError('amount', { type: 'server', message });
-      } else if (lower.includes('date') || lower.includes('period')) {
-        setError('date', { type: 'server', message });
+      const fieldErrors = result.fieldErrors ?? {};
+      if (fieldErrors.amount) setError('amount', { type: 'server', message: fieldErrors.amount });
+      if (fieldErrors.date) setError('date', { type: 'server', message: fieldErrors.date });
+      if (fieldErrors.note) setError('note', { type: 'server', message: fieldErrors.note });
+      if (fieldErrors.goalId) setError('root', { type: 'server', message: fieldErrors.goalId });
+      if (!fieldErrors.amount && !fieldErrors.date && !fieldErrors.note) {
+        const lower = message.toLowerCase();
+        if (
+          lower.includes('bank balance') ||
+          lower.includes('more than') ||
+          lower.includes('fully funded') ||
+          lower.includes('up to')
+        ) {
+          setError('amount', { type: 'server', message });
+        } else if (lower.includes('date') || lower.includes('period')) {
+          setError('date', { type: 'server', message });
+        }
       }
       setError('root', { type: 'server', message });
       return;
     }
+    idempotencyKeyRef.current = null;
     onOpenChange(false);
   };
 
@@ -271,7 +288,7 @@ export function AddContributionDialog({
                 id="contribution-date"
                 type="date"
                 min={currentPeriod.startDate}
-                max={DEMO_TODAY}
+                max={today}
                 aria-invalid={Boolean(errors.date)}
                 aria-describedby={errors.date ? 'contribution-date-error' : 'contribution-date-hint'}
                 className="mt-2"
@@ -319,8 +336,9 @@ export function AddContributionDialog({
           <div className="flex items-start gap-2 rounded-[14px] bg-[#FAF8F4] px-3 py-2.5 text-[11.5px] leading-relaxed text-[#77736D]">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8C8881]" aria-hidden="true" />
             <p>
-              Recorded as an internal transfer. It changes your bank and savings balances but is
-              never counted as income or spending. Resets on refresh.
+              {mode === 'demo'
+                ? 'Recorded as an internal transfer. It changes your bank and savings balances but is never counted as income or spending. Resets on refresh.'
+                : 'Recorded as an atomic internal transfer in your local database. It changes your bank and savings balances but is never counted as income or spending.'}
             </p>
           </div>
 
@@ -328,9 +346,9 @@ export function AddContributionDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!canContribute}>
+            <Button type="submit" disabled={!canContribute || isSubmitting} aria-busy={isSubmitting}>
               <PiggyBank className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-              Add to savings
+              {isSubmitting ? 'Saving…' : 'Add to savings'}
             </Button>
           </DialogFooter>
         </form>

@@ -9,6 +9,8 @@ export interface BalanceHeroProps {
   period: FinancialPeriod;
   isCurrentPeriod: boolean;
   priorBankBalancePaise: number | null;
+  accountName?: string;
+  isDemo?: boolean;
 }
 
 export function BalanceHero({
@@ -16,6 +18,8 @@ export function BalanceHero({
   period,
   isCurrentPeriod,
   priorBankBalancePaise,
+  accountName = 'Student Savings Account',
+  isDemo = true,
 }: BalanceHeroProps) {
   const delta =
     priorBankBalancePaise && priorBankBalancePaise > 0
@@ -56,7 +60,9 @@ export function BalanceHero({
               {isCurrentPeriod ? 'Current bank balance' : `${period.label} closing balance`}
             </p>
             <p className="mt-0.5 text-[11.5px] leading-tight font-medium text-[#4A2410]">
-              {isCurrentPeriod ? 'Student Savings Account · demo' : period.rangeLabel}
+              {isCurrentPeriod
+                ? `${accountName}${isDemo ? ' · demo' : ''}`
+                : period.rangeLabel}
             </p>
           </div>
         </div>

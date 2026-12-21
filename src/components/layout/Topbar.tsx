@@ -1,6 +1,7 @@
 import { ChevronRight, Menu } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 
+import { DataSourceControl } from '@/components/layout/DataSourceControl';
 import { NotificationsPopover } from '@/components/layout/NotificationsPopover';
 import { PeriodSelector } from '@/components/layout/PeriodSelector';
 import { ProfileMenu } from '@/components/layout/ProfileMenu';
@@ -37,6 +38,7 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+          <DataSourceControl />
           <SearchCommand />
           <PeriodSelector />
           <NotificationsPopover />
