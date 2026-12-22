@@ -15,9 +15,10 @@ import {
 import { formatINR, formatPercent } from '@/utils/format';
 
 export function BigBucketCard({ onAddMoney }: { onAddMoney: () => void }) {
-  const { state } = useFinance();
+  const { state, createSavingsGoal } = useFinance();
   const buckets = getBucketBalances(state);
   const goal = getBucketGoal(state, 'big');
+  const hasGoal = state.goals.some((item) => item.bucket === 'big');
   const target = goal.targetPaise ?? 0;
   const current = buckets.big;
   const remaining = Math.max(target - current, 0);
@@ -111,10 +112,17 @@ export function BigBucketCard({ onAddMoney }: { onAddMoney: () => void }) {
         </div>
 
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#F3EFE9] pt-5">
-          <Button size="sm" onClick={onAddMoney}>
-            <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
-            Add money
-          </Button>
+          {hasGoal ? (
+            <Button size="sm" onClick={onAddMoney}>
+              <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+              Add money
+            </Button>
+          ) : (
+            <Button size="sm" onClick={() => void createSavingsGoal('big')}>
+              <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+              Enable Big Savings
+            </Button>
+          )}
           <Link
             to="/big-savings"
             className="inline-flex items-center gap-1.5 rounded-full px-1 py-1 text-xs font-bold text-[#B54311] underline-offset-4 hover:underline"

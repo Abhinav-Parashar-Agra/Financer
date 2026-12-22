@@ -20,6 +20,7 @@ import type {
   PeriodSummaryDto,
   ReadyDto,
   SavingsGoalDto,
+  SetupInitializeResponseDto,
   SavingsGoalsResponseDto,
   SavingsOverviewDto,
   SavingsTransferCreateDataDto,
@@ -419,6 +420,11 @@ export function createApiClient(options: ApiClientOptions = {}) {
       update: (body: Record<string, unknown>) => request<UserDto>('PATCH', '/me', { body }),
     },
 
+    setup: {
+      initialize: (body: Record<string, unknown>, idempotencyKey: string) =>
+        request<SetupInitializeResponseDto>('POST', '/setup', { body, idempotencyKey }),
+    },
+
     dashboard: {
       summary: (query: { periodId?: string; periodKey?: string } = {}) =>
         request<DashboardSummaryDto>('GET', '/dashboard/summary', { query }),
@@ -477,6 +483,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
       overview: () => request<SavingsOverviewDto>('GET', '/savings'),
       goals: (query: { bucket?: 'dream' | 'big' | 'emergency' } = {}) =>
         request<SavingsGoalsResponseDto>('GET', '/savings/goals', { query }),
+      createGoal: (body: { bucket: 'big' | 'emergency'; target?: string }, idempotencyKey: string) =>
+        request<SavingsGoalDto>('POST', '/savings/goals', { body, idempotencyKey }),
       updateGoal: (id: string, body: { target: string }) =>
         request<SavingsGoalDto>('PATCH', `/savings/goals/${encodeId(id)}`, { body }),
       transfers: {

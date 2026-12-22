@@ -19,8 +19,9 @@ export function EmergencyBucketCard({
   onAddMoney: () => void;
   onWithdraw: () => void;
 }) {
-  const { state } = useFinance();
+  const { state, createSavingsGoal } = useFinance();
   const buckets = getBucketBalances(state);
+  const hasGoal = state.goals.some((item) => item.bucket === 'emergency');
   const history = getContributionsForBucket(state, 'emergency');
   const totals = getContributionTotals(history);
   const lastWithdrawal = history.find((item) => item.kind === 'withdrawal');
@@ -126,14 +127,23 @@ export function EmergencyBucketCard({
 
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#F3EFE9] pt-5">
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={onAddMoney}>
-              <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
-              Add money
-            </Button>
-            <Button size="sm" variant="outline" onClick={onWithdraw}>
-              <Minus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
-              Withdraw
-            </Button>
+            {hasGoal ? (
+              <>
+                <Button size="sm" onClick={onAddMoney}>
+                  <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+                  Add money
+                </Button>
+                <Button size="sm" variant="outline" onClick={onWithdraw}>
+                  <Minus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+                  Withdraw
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" onClick={() => void createSavingsGoal('emergency')}>
+                <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+                Enable Emergency Fund
+              </Button>
+            )}
           </div>
           <Link
             to="/emergency-fund"

@@ -14,7 +14,6 @@ import {
 
 import { PanelHeading } from '@/components/settings/PanelHeading';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { useFinance } from '@/context/finance-context';
 import { initialsOf } from '@/utils/format';
 
@@ -261,7 +260,7 @@ export function PrivacyPanel() {
           <p className="mt-1 text-[12.5px] leading-relaxed text-[#4F6F60]">
             {mode === 'demo'
               ? 'Fictional demo data is created in browser memory when the app loads and disappears when the tab refreshes. Live API mode connects to the loopback backend when you select it.'
-              : 'Live data is stored in local PostgreSQL through a loopback-only backend API. No data leaves this machine; Google sign-in for account-level identity arrives in Day 4.'}
+              : 'Live data is stored in local PostgreSQL through a loopback-only backend API. No data leaves this machine; a single local owner identity is resolved server-side.'}
           </p>
         </div>
       </div>
@@ -290,7 +289,7 @@ export function PrivacyPanel() {
                 <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B54311]" aria-hidden="true" />
                 {mode === 'demo'
                   ? 'Demo mode has no database persistence — refreshing resets everything.'
-                  : 'Authentication is not implemented until Day 4, so live mode uses a single local backend identity.'}
+                  : 'There is no password or PIN login: this is a single-owner app bound to 127.0.0.1, so anyone with access to this computer account can open it.'}
               </li>
               <li className="flex items-start gap-2">
                 <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B54311]" aria-hidden="true" />
@@ -313,9 +312,10 @@ export function PrivacyPanel() {
         <div className="flex items-start gap-2.5 rounded-[18px] border border-[#EFE9E1] p-4">
           <Server className="mt-0.5 h-4 w-4 shrink-0 text-[#6B6B67]" aria-hidden="true" />
           <div>
-            <p className="text-[12.5px] font-bold text-[#2F2C29]">Localhost by default</p>
+            <p className="text-[12.5px] font-bold text-[#2F2C29]">Localhost only</p>
             <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#77736D]">
-              Dev and preview servers bind to 127.0.0.1. The future API will do the same.
+              Dev, preview and the API bind to 127.0.0.1, so other devices on your network cannot
+              reach Financer unintentionally.
             </p>
           </div>
         </div>
@@ -341,51 +341,41 @@ export function AuthenticationPanel() {
   return (
     <div>
       <PanelHeading
-        title="Authentication"
-        description="Financer is planned to use Google sign-in so each person's financial workspace stays isolated. OAuth is not implemented in this milestone, and no sign-in button here will pretend otherwise."
+        title="Local owner identity"
+        description="Financer runs for one person on one computer. The backend resolves a single local owner from PostgreSQL on every request; there is no Google sign-in, registration, password or public account management."
       />
 
       <div className="mt-6 rounded-[22px] border border-[#EFE9E1] bg-[#FCFBF9] p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[16px] bg-white text-[#4285F4] shadow-[0_8px_18px_-14px_rgba(36,36,36,0.4)] ring-1 ring-[#ECE6DD]">
+          <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[16px] bg-white text-[#B54311] shadow-[0_8px_18px_-14px_rgba(36,36,36,0.4)] ring-1 ring-[#ECE6DD]">
             <KeyRound className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <p className="font-display text-[18px] font-semibold tracking-[-0.02em] text-[#242424]">
-                Google sign-in
+                Single local owner
               </p>
-              <Badge variant="amber" size="sm">
-                Planned · not connected
+              <Badge variant="green" size="sm">
+                Active · server-resolved
               </Badge>
             </div>
             <p className="mt-1 text-[12.5px] leading-relaxed text-[#6B6B67]">
-              No OAuth client, session, token or Google account is active in this frontend
-              preview.
+              Every API request uses this owner id set by the backend. User ids supplied in a
+              request body, query string or header are rejected or ignored.
             </p>
           </div>
         </div>
-
-        <Button
-          variant="outline"
-          disabled
-          aria-disabled="true"
-          className="mt-5 h-12 w-full border-dashed border-[#DDD5CA] bg-white/70 text-[#6B6B67] disabled:opacity-100 sm:w-auto"
-        >
-          <LockKeyhole className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" />
-          Continue with Google — available later
-        </Button>
       </div>
 
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <div className="rounded-[20px] border border-[#EFE9E1] p-4 sm:p-5">
-          <h3 className="text-[13px] font-bold text-[#2F2C29]">Planned safeguards</h3>
+          <h3 className="text-[13px] font-bold text-[#2F2C29]">How access is protected</h3>
           <ul className="mt-3 space-y-2.5 text-[12.5px] leading-relaxed text-[#5C5954]">
             {[
-              'Strict account-level financial data isolation on every query.',
-              'Tokens kept server-side; minimal profile scopes only.',
-              'Localhost-first backend with local PostgreSQL storage.',
-              'No silent sharing of financial data with third parties.',
+              'Backend and PostgreSQL bind to 127.0.0.1 only; other devices cannot reach them.',
+              'No OAuth client, session cookie, registration flow or public user directory exists.',
+              'CORS allows only exact local frontend origins and rates limit bursts of requests.',
+              'No financial data is sent to third parties or included in request logs.',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2">
                 <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1B7451]" strokeWidth={2.2} aria-hidden="true" />
@@ -396,7 +386,7 @@ export function AuthenticationPanel() {
         </div>
 
         <div className="rounded-[20px] border border-[#EFE9E1] bg-[#FCFBF9] p-4 sm:p-5">
-          <h3 className="text-[13px] font-bold text-[#2F2C29]">Current session</h3>
+          <h3 className="text-[13px] font-bold text-[#2F2C29]">Current owner profile</h3>
           <div className="mt-3 flex items-center gap-3 rounded-[16px] border border-[#EEE8DF] bg-white px-3.5 py-3">
             <span className="font-display inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[linear-gradient(140deg,#FFE7D8_0%,#FFD0B3_100%)] text-[13px] font-bold text-[#7A320D]">
               {initialsOf(user.fullName)}
@@ -411,8 +401,8 @@ export function AuthenticationPanel() {
           </div>
           <p className="mt-3 text-[12px] leading-relaxed text-[#6B6B67]">
             {mode === 'demo'
-              ? 'You are using a local demo identity that cannot sign in anywhere. In the future, this panel will show your Google account, connected devices and sign-out controls.'
-              : 'You are viewing the local database profile. The production server intentionally rejects protected routes with 401 until Day 4 Google sign-in is connected.'}
+              ? 'You are viewing the fictional in-memory demo profile. Switch to Live API to see the local owner stored in PostgreSQL.'
+              : 'This is the owner row stored in local PostgreSQL. Profile edits are saved to that same row, and existing financial records stay attached to it.'}
           </p>
           <p className="mt-3 text-[11.5px] font-medium text-[#8A857E]">
             Remote data stored about you: none — only this local machine.

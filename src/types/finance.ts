@@ -38,6 +38,11 @@ export interface FinancialPeriod {
   /** Backend UUID for live API periods (absent in demo data). */
   backendId?: string;
   status?: 'open' | 'closed';
+  /** Backend-confirmed period figures (live only). */
+  openingBankPaise?: number;
+  closingBankPaise?: number;
+  netTransfersPaise?: number;
+  transactionCount?: number;
 }
 
 export interface Account {
@@ -337,6 +342,15 @@ export interface DreamDraft {
   pricePaise: number;
   productUrl?: string;
   artwork: DreamArtwork;
+}
+
+export interface SetupInitializeInput {
+  periodKey: string;
+  openingBalancePaise: number;
+  budgets: Array<{ category: BudgetCategory; limitPaise: number }>;
+  bigSavingsTargetPaise: number | null;
+  emergencyFund: boolean;
+  wishlist: Array<{ name: string; pricePaise: number; productUrl?: string; artwork: DreamArtwork }>;
 }
 
 export interface ActionResult {

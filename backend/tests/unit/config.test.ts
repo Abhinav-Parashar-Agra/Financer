@@ -35,6 +35,20 @@ describe('validated environment configuration', () => {
     ]);
     expect(config.rateLimitEnabled).toBe(true);
     expect(config.logLevel).toBe('info');
+    expect(config.localOwnerEmail).toBe('aarav.mehta@example.com');
+    expect(config.localOwnerFullName).toBe('Aarav Mehta');
+  });
+
+  it('validates the single local owner profile fields', () => {
+    expectConfigError({ ...BASE_ENV, LOCAL_OWNER_EMAIL: 'not-an-email' }, 'LOCAL_OWNER_EMAIL');
+    expectConfigError({ ...BASE_ENV, LOCAL_OWNER_FULL_NAME: 'A' }, 'LOCAL_OWNER_FULL_NAME');
+    const custom = loadConfig({
+      ...BASE_ENV,
+      LOCAL_OWNER_EMAIL: 'Owner@Example.com',
+      LOCAL_OWNER_FULL_NAME: 'Local Owner',
+    });
+    expect(custom.localOwnerEmail).toBe('owner@example.com');
+    expect(custom.localOwnerFullName).toBe('Local Owner');
   });
 
   it('requires a valid PostgreSQL DATABASE_URL and never echoes its password', () => {

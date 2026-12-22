@@ -28,13 +28,14 @@ import {
 import { formatINR, formatPercent } from '@/utils/format';
 
 export default function BigSavingsPage() {
-  const { state, currentPeriod, mode } = useFinance();
+  const { state, currentPeriod, mode, createSavingsGoal } = useFinance();
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
 
   const buckets = getBucketBalances(state);
   const current = buckets.big;
   const goal = getBucketGoal(state, 'big');
+  const hasGoal = state.goals.some((item) => item.bucket === 'big');
   const target = goal.targetPaise ?? 0;
   const remaining = Math.max(target - current, 0);
   const progress = target > 0 ? Math.min(current / target, 1) : 0;
@@ -85,18 +86,35 @@ export default function BigSavingsPage() {
           </>
         }
         actions={
-          <>
-            <Button variant="outline" onClick={() => setEditOpen(true)}>
-              <Pencil className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" />
-              Edit target
-            </Button>
-            <Button onClick={() => setAddOpen(true)}>
+          hasGoal ? (
+            <>
+              <Button variant="outline" onClick={() => setEditOpen(true)}>
+                <Pencil className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" />
+                Edit target
+              </Button>
+              <Button onClick={() => setAddOpen(true)}>
+                <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+                Add contribution
+              </Button>
+            </>
+          ) : (
+            <Button onClick={() => void createSavingsGoal('big')}>
               <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
-              Add contribution
+              Enable Big Savings
             </Button>
-          </>
+          )
         }
       />
+
+      {!hasGoal ? (
+        <div className="flex items-start gap-2.5 rounded-[18px] border border-[#F1E3D6] bg-[#FFF8F2] px-4 py-3 text-[12.5px] leading-relaxed text-[#6E4A34]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B54311]" strokeWidth={1.9} aria-hidden="true" />
+          <p>
+            Big Savings is not enabled yet. Use <strong>Enable Big Savings</strong> above, then set
+            a target with <strong>Edit target</strong> before adding money.
+          </p>
+        </div>
+      ) : null}
 
       <section
         aria-labelledby="big-savings-progress-heading"

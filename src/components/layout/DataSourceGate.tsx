@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 
 import { BrandMark, BrandWordmark } from '@/components/layout/BrandMark';
+import { FirstRunSetup } from '@/components/setup/FirstRunSetup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -34,10 +35,11 @@ function ConnectionScreen() {
     liveStatus === 'unauthorized'
       ? {
           icon: KeyRound,
-          badge: liveErrorCode ?? 'UNAUTHENTICATED',
-          title: 'Sign-in is required for live mode',
+          badge: liveErrorCode ?? 'LOCAL_OWNER_UNAVAILABLE',
+          title: 'Local owner profile is not ready',
           description:
-            'The local backend is reachable, but Google sign-in is scheduled for Day 4. Until then every protected API route returns 401 UNAUTHENTICATED, so no real balances can be loaded yet.',
+            liveError ??
+            'The local backend is reachable, but the single local owner profile could not be resolved from PostgreSQL. Check that the database is migrated and the backend is running, then retry.',
         }
       : liveStatus === 'empty'
         ? {
@@ -83,7 +85,7 @@ function ConnectionScreen() {
                 };
 
   const Icon = content.icon;
-  const showRetry = liveStatus !== 'unauthorized' && liveStatus !== 'empty';
+  const showRetry = liveStatus !== 'empty';
 
   return (
     <div className="app-canvas flex min-h-dvh items-center justify-center px-4 py-10">
@@ -136,17 +138,18 @@ function ConnectionScreen() {
             <div className="mt-6 flex items-start gap-2.5 rounded-[16px] border border-[#F1E3D6] bg-[#FFF8F2] px-4 py-3 text-[12.5px] leading-relaxed text-[#6E4A34]">
               <FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-[#B54311]" aria-hidden="true" />
               <p>
-                No demo balances are shown while live mode is selected. Continue in demo mode to
-                keep using the full workspace with fictional sample data; your live mode request
-                will start working once Day 4 authentication is connected.
+                Financer uses one server-side local owner profile — there is no Google sign-in or
+                registration. If this persists, verify that migration
+                <code className="mx-1 rounded bg-white px-1 py-0.5 text-[11px]">db:deploy</code>
+                was applied and that PostgreSQL is reachable on 127.0.0.1.
               </p>
             </div>
           ) : null}
 
           <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-[11.5px] leading-relaxed text-[#8A857E]">
-              Demo mode stays available as a clearly labelled fallback. Nothing is written to
-              your database unless live mode is active and confirmed.
+              Demo mode stays available as a clearly labelled, in-memory fallback. Nothing is
+              written to your database unless live mode is active and confirmed.
             </p>
             <div className="flex shrink-0 flex-wrap gap-2">
               {showRetry ? (
@@ -181,8 +184,11 @@ function ConnectionScreen() {
  * live mode is selected but not loaded.
  */
 export function DataSourceGate({ children }: { children: ReactNode }) {
-  const { mode, hasLiveSnapshot } = useFinance();
+  const { mode, hasLiveSnapshot, liveStatus } = useFinance();
   if (mode === 'live' && !hasLiveSnapshot) {
+    if (liveStatus === 'empty') {
+      return <FirstRunSetup />;
+    }
     return <ConnectionScreen />;
   }
   return <>{children}</>;

@@ -84,14 +84,21 @@ export function mapUser(dto: UserDto): { user: User; preferences: UserPreference
 
 export function mapPeriod(dto: PeriodSummaryDto | DashboardSummaryDto['period']): FinancialPeriod {
   const base = buildFinancialPeriod(dto.periodKey);
-  return {
+  const mapped: FinancialPeriod = {
     ...base,
     label: dto.label || base.label,
     rangeLabel: dto.rangeLabel || base.rangeLabel,
     shortLabel: shortRangeLabel(dto.startDate, dto.endDate),
     backendId: dto.id,
     status: dto.status,
+    openingBankPaise: parseMoneyToPaise(dto.openingBankBalance),
   };
+  if ('bank' in dto) {
+    mapped.closingBankPaise = parseMoneyToPaise(dto.bank.balance);
+    mapped.netTransfersPaise = parseMoneyToPaise(dto.bank.netTransfers);
+    mapped.transactionCount = dto.transactionCount;
+  }
+  return mapped;
 }
 
 export function mapAccount(dto: AccountDto): Account {

@@ -78,8 +78,8 @@ export function ProfileMenu() {
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B54311]" aria-hidden="true" />
           <span>
             {mode === 'demo'
-              ? 'Fictional demo profile. No sign-in is connected and nothing is saved to an account.'
-              : 'Local live account. Data is stored in local PostgreSQL; Google sign-in arrives in Day 4.'}
+              ? 'Fictional demo profile. Nothing is written to your database while demo mode is active.'
+              : 'Single local owner profile. Data is stored only in local PostgreSQL on this computer.'}
           </span>
         </div>
       </DropdownMenuContent>

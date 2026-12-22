@@ -120,6 +120,7 @@ async function main(): Promise<void> {
     const user = await bootstrapUser(ctx, {
       email: DEMO_USER.email,
       fullName: DEMO_USER.fullName,
+      isLocalOwner: true,
       college: DEMO_USER.college,
       course: DEMO_USER.course,
       timezone: DEMO_USER.timezone,

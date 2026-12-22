@@ -50,9 +50,10 @@ erDiagram
 
 Key identity decisions:
 
-- **User identity**: `google_subject` (nullable until Day 4 OAuth) is the unique
-  immutable Google `sub` key. `email` is unique for contact/profile purposes and
-  is never used as the authentication key.
+- **Single local owner**: `is_local_owner` (partial unique index) marks the one
+  owner row resolved server-side. Google OAuth was removed and its unused
+  `google_subject` column dropped. `email` is unique for profile purposes but is
+  never used as the authentication key.
 - **Dream identity**: a wishlist item, its `DREAM` savings goal and its
   `SAVINGS_DREAM` account are created together. `wishlist_items.id == wishlist_items.goal_id == savings_goals.id`,
   so `goalId` in savings APIs is also the wishlist item id used by the Day 1
@@ -73,7 +74,7 @@ shifted through a UTC timestamp conversion.
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | UUID PK | `uuid()` |
-| `google_subject` | TEXT UNIQUE NULL | Google `sub` — identity key after Day 4 OAuth |
+| `is_local_owner` | BOOLEAN NOT NULL DEFAULT false | True for the single local owner; partial unique index |
 | `email` | VARCHAR(320) UNIQUE NOT NULL | Profile/contact |
 | `full_name` | VARCHAR(120) NOT NULL | |
 | `college`, `course` | VARCHAR(160) NULL | Fictional profile fields |

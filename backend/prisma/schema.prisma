@@ -101,7 +101,9 @@ enum IdempotencyStatus {
 
 model User {
   id            String   @id @default(uuid()) @db.Uuid
-  googleSubject String?  @unique @map("google_subject")
+  /// True for the single local owner of this personal Financer instance.
+  /// A partial unique index in the migration enforces at most one true row.
+  isLocalOwner  Boolean  @default(false) @map("is_local_owner")
   email         String   @unique @db.VarChar(320)
   fullName      String   @map("full_name") @db.VarChar(120)
   college       String?  @db.VarChar(160)

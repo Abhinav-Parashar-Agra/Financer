@@ -4,6 +4,8 @@ import { createAccount } from '../repositories/accountRepository.js';
 import { createAuditEvent } from '../repositories/auditRepository.js';
 import {
   createUser,
+  findLocalOwner,
+  findOldestUser,
   findUserByEmail,
   findUserById,
   updateUser,
@@ -15,7 +17,9 @@ import { toUserDto } from './dto.js';
 export interface BootstrapUserInput {
   email: string;
   fullName: string;
-  googleSubject?: string | null;
+  isLocalOwner?: boolean;
+  /** Defaults to true for tests/demo seed; the clean local owner starts with bank + categories only. */
+  includeSavingsGoals?: boolean;
   college?: string | null;
   course?: string | null;
   timezone?: string;
@@ -30,7 +34,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * Create a user with all required owner-scoped defaults:
  * system categories, one bank account, one Big Savings goal/account and one
  * Emergency Fund goal/account. Dream goals/accounts are created with wishlist
- * items. Used by the seed script and, later, by Google OAuth sign-up.
+ * items. Used by the seed script and by local-owner bootstrap.
  */
 export async function bootstrapUser(ctx: ServiceContext, input: BootstrapUserInput) {
   const email = input.email.trim().toLowerCase();
@@ -54,7 +58,7 @@ export async function bootstrapUser(ctx: ServiceContext, input: BootstrapUserInp
     const user = await createUser(tx, {
       email,
       fullName,
-      googleSubject: input.googleSubject ?? null,
+      isLocalOwner: input.isLocalOwner ?? false,
       college: input.college ?? null,
       course: input.course ?? null,
       timezone,
@@ -71,41 +75,84 @@ export async function bootstrapUser(ctx: ServiceContext, input: BootstrapUserInp
       institutionLabel: input.institutionLabel ?? null,
     });
 
-    const bigAccount = await createAccount(tx, {
-      userId: user.id,
-      name: 'Big Savings',
-      type: 'SAVINGS_BIG',
-      currency,
-    });
-    const emergencyAccount = await createAccount(tx, {
-      userId: user.id,
-      name: 'Emergency Fund',
-      type: 'SAVINGS_EMERGENCY',
-      currency,
-    });
+    if (input.includeSavingsGoals !== false) {
+      const bigAccount = await createAccount(tx, {
+        userId: user.id,
+        name: 'Big Savings',
+        type: 'SAVINGS_BIG',
+        currency,
+      });
+      const emergencyAccount = await createAccount(tx, {
+        userId: user.id,
+        name: 'Emergency Fund',
+        type: 'SAVINGS_EMERGENCY',
+        currency,
+      });
 
-    await tx.savingsGoal.createMany({
-      data: [
-        {
-          userId: user.id,
-          accountId: bigAccount.id,
-          bucket: 'BIG',
-          title: 'Big Savings',
-          targetAmountPaise: null,
-          status: 'ACTIVE',
-        },
-        {
-          userId: user.id,
-          accountId: emergencyAccount.id,
-          bucket: 'EMERGENCY',
-          title: 'Emergency Fund',
-          targetAmountPaise: null,
-          status: 'ACTIVE',
-        },
-      ],
-    });
+      await tx.savingsGoal.createMany({
+        data: [
+          {
+            userId: user.id,
+            accountId: bigAccount.id,
+            bucket: 'BIG',
+            title: 'Big Savings',
+            targetAmountPaise: null,
+            status: 'ACTIVE',
+          },
+          {
+            userId: user.id,
+            accountId: emergencyAccount.id,
+            bucket: 'EMERGENCY',
+            title: 'Emergency Fund',
+            targetAmountPaise: null,
+            status: 'ACTIVE',
+          },
+        ],
+      });
+    }
 
     return user;
+  });
+}
+
+/**
+ * Ensure the single local owner exists.
+ *
+ * - Existing owner marker wins (preserves the current owner row and all of its
+ *   financial records).
+ * - An existing user matching LOCAL_OWNER_EMAIL is promoted.
+ * - A lone legacy user is promoted so existing data stays reachable.
+ * - An empty database bootstraps one owner with default categories/accounts.
+ *
+ * Never accepts an owner id or email from a request.
+ */
+export async function ensureLocalOwner(ctx: ServiceContext) {
+  const owner = await findLocalOwner(ctx.prisma);
+  if (owner) return owner;
+
+  const byEmail = await findUserByEmail(ctx.prisma, ctx.config.localOwnerEmail);
+  if (byEmail) {
+    return updateUser(ctx.prisma, byEmail.id, { isLocalOwner: true });
+  }
+
+  const userCount = await ctx.prisma.user.count();
+  if (userCount === 1) {
+    const onlyUser = await findOldestUser(ctx.prisma);
+    if (onlyUser) {
+      return updateUser(ctx.prisma, onlyUser.id, { isLocalOwner: true });
+    }
+  }
+  if (userCount > 1) {
+    throw new Error(
+      'Multiple user rows exist but none is marked as the local owner. Set LOCAL_OWNER_EMAIL to the owner account and restart.',
+    );
+  }
+
+  return bootstrapUser(ctx, {
+    email: ctx.config.localOwnerEmail,
+    fullName: ctx.config.localOwnerFullName,
+    isLocalOwner: true,
+    includeSavingsGoals: false,
   });
 }
 

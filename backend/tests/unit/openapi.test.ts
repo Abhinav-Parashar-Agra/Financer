@@ -79,9 +79,11 @@ describe('OpenAPI specification', () => {
   it('marks protected operations with 401 and financial writes with Idempotency-Key', () => {
     const publicOps = new Set(['GET /health', 'GET /ready']);
     const idempotentOps = new Set([
+      'POST /setup',
       'POST /transactions',
       'POST /transactions/{id}/reverse',
       'POST /transactions/{id}/correct',
+      'POST /savings/goals',
       'POST /savings/transfers',
       'DELETE /wishlist/{id}',
     ]);

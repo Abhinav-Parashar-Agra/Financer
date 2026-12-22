@@ -1,8 +1,9 @@
 # FINANCER Security
 
-> Scope: Day 2 backend foundation. This document states what is implemented and
-> tested today and what is deliberately **not** claimed or implemented yet.
-> Google OAuth, cookie sessions and CSRF protection are scheduled for Day 4.
+> Scope: single-user local Financer application. This document states what is
+> implemented and tested today and what is deliberately **not** claimed or
+> implemented. Google OAuth, registration, passwords/PINs and multi-user
+> accounts are intentionally absent.
 
 ## 1. Current security posture (honest summary)
 
@@ -10,10 +11,10 @@
 | --- | --- |
 | Backend binds to `127.0.0.1` by default (non-loopback requires explicit `ALLOW_NON_LOOPBACK_BIND=true`) | Implemented |
 | PostgreSQL local-only (`127.0.0.1` in Docker Compose; remote DB URL refused unless `ALLOW_REMOTE_DATABASE=true`) | Implemented |
-| Server-side identity boundary (`IdentityResolver` → `req.auth`) with no production bypass | Interface implemented; Day 4 OAuth not implemented |
-| Protected routes return `401` in the production entrypoint until Day 4 | Implemented and tested |
+| Server-side identity boundary (`IdentityResolver` → `req.auth`) with no production bypass or request-supplied user ids | Local owner resolver implemented and tested |
+| Single local owner row in PostgreSQL (`users.is_local_owner`, partial unique index) | Implemented and migrated (existing data preserved) |
 | Owner-scoped data isolation (composite FKs + `userId`-scoped queries) | Implemented and tested (IDOR suite) |
-| Google Sign-In / sessions / cookies / CSRF tokens | **Not implemented (Day 4)** |
+| Google Sign-In / OAuth / sessions / cookies / registration | **Removed / not present by design** |
 | Encryption at rest or in transit (plain local HTTP/PostgreSQL) | **Not implemented**; rely on OS disk encryption and local machine security if needed |
 | Audit events in DB (same transaction as mutations) | Implemented; no query/retention API yet |
 | Structured logs with redaction of secrets/authorization headers and no financial payloads | Implemented and tested |
@@ -46,36 +47,37 @@
 - `requireAuth` rejects missing identity with `401 UNAUTHENTICATED`.
 - `createUserLoader(prisma)` verifies the identity maps to an existing user and
   otherwise returns `401 USER_NOT_FOUND` (stale/forged identity fails closed).
-- The production entrypoint (`server.ts`) installs `noIdentityResolver` — every
-  protected route returns `401` until Day 4 wires server-side session
-  verification.
+- The production entrypoint (`server.ts`) initialises the single local owner
+  (`ensureLocalOwner`) and installs the local owner resolver. Identity comes only
+  from the database marker `users.is_local_owner` (enforced unique by a partial
+  unique index); request bodies, query strings, `Authorization` and
+  `x-test-user-id` headers are never trusted.
 - Controllers obtain `userId` only from `getAuth(req)` in middleware. Services
   and repositories require `userId` as an explicit argument and scope every
   query/mutation with it.
 - Request bodies and queries are **strict** Zod objects: unknown fields are
   rejected. Sending `userId` in a body/query returns `400 VALIDATION_ERROR` and
-  can never override the authenticated identity.
+  can never override the resolved identity.
 - Tests inject identity through `tests/helpers/harness.ts` only (`x-test-user-id`
-  resolver). A security test builds the app without that resolver and confirms
-  `x-test-user-id` and `Authorization` headers are ignored (`401`). Production
-  code never imports the test helper, and no dev bypass exists in the server.
+  resolver). Security tests also build the app without that resolver and confirm
+  the production resolver selects the local owner and ignores caller-supplied
+  headers/ids. Production code never imports the test helper, and no dev bypass
+  exists in the server.
 
-### 3.2 Day 4 additions (planned, not implemented)
+### 3.2 Single local owner identity
 
-- Google OAuth 2.0 authorization-code flow with PKCE; identity keyed by the
-  immutable Google `sub` (`users.google_subject` unique), never by email.
-- Server-side session store referenced by an opaque, high-entropy session id in
-  an `HttpOnly`, `Secure` (in production), `SameSite=Lax`/`Strict` cookie with
-  rotation on login/privilege change and server-side revocation/logout.
-- CSRF protection for cookie-authenticated state-changing requests:
-  - strict `Origin`/`Referer` validation against the CORS allowlist, **and**
-  - synchronizer token or double-submit token bound to the session, required
-    on non-GET `/api/v1` requests (including the existing financial routes).
-- Auth-route rate limiting (stricter than the general per-user limiter), OAuth
-  state/nonce validation, exact redirect URI allowlist, no tokens in URLs or
-  localStorage.
-- Dedicated `/api/v1/auth/*` endpoints and 401/403 tests for expired, revoked
-  and CSRF-missing sessions.
+- Financer is used by one person on their own computer; there is no Google
+  OAuth, registration, password/PIN, session cookie or public account
+  management.
+- The migration `20261222060000_single_local_owner` adds `users.is_local_owner`,
+  marks the oldest existing user as owner (preserving all existing financial
+  records), enforces at most one true row with a partial unique index, and drops
+  the unused legacy `google_subject` column.
+- On an empty local database the backend bootstraps one owner using
+  `LOCAL_OWNER_EMAIL` / `LOCAL_OWNER_FULL_NAME` defaults.
+- Access relies on loopback-only binding (`127.0.0.1`), exact CORS origins,
+  rate limiting and the local operating-system account; it is not a defence
+  against other processes running as the same OS user.
 
 ### 3.3 Ownership and IDOR defence
 
