@@ -2,10 +2,21 @@
 
 Financer is a **single-user, local-first personal finance application for Windows**. It runs a React frontend on your computer and stores all live financial data in one persistent PostgreSQL database managed through Docker, exposed only on `127.0.0.1`.
 
-- **One local owner** — resolved server-side from PostgreSQL; no Google OAuth, registration, multi-user accounts, or public sign-in.
-- **Real persistence** — transactions, budgets, savings, wishlist entries, and periods are saved in PostgreSQL and survive browser refreshes, backend restarts, Docker restarts, and Windows restarts.
-- **First-use setup** — a brand-new installation starts with a genuinely empty workspace and guides you through opening your first financial period, starting bank balance, and optional budgets, savings goals, and wishlist entries.
-- **Backend-authoritative calculations** — all balances, budget warnings, savings buckets, analytics, and periods are computed on the Express backend using integer paise and atomic, idempotent database writes.
+Financer focuses on keeping financial records organized, maintaining spending discipline and making personal financial management easier. I'm building it with privacy, reliable financial calculations and a clean, premium user experience as the main priorities.
+
+## What I'm Building
+
+Financer brings together the following features:
+
+- **Dashboard:** A complete overview of my bank balance, monthly income, expenses, savings and recent transactions.
+- **Transaction Manager:** A place to record every credit and debit manually, including the amount, category, description, sender or recipient and date.
+- **Budget Manager:** Monthly spending limits for individual categories such as food, shopping, travel and entertainment, with warnings when I approach or exceed a budget.
+- **Savings Centre:** Three independent savings buckets — Dream Savings, Big Savings and Emergency Savings.
+- **Dream Board:** A personal wishlist where I can save product references, target prices and track how much I've saved towards each purchase.
+- **Big Savings:** A dedicated space for long-term savings targets and their progress.
+- **Emergency Fund:** A separate savings reserve without a fixed target.
+- **Analytics:** Spending breakdowns, category-wise expenditure, budget utilization and monthly financial comparisons.
+- **Monthly Reports:** Planned downloadable PDF reports covering transactions, spending patterns, budgets and savings.
 
 ## Tech stack
 
@@ -16,96 +27,29 @@ Financer is a **single-user, local-first personal finance application for Window
 | Database | PostgreSQL 17 in Docker, bound to `127.0.0.1` only, persistent named volume `financer_pgdata` |
 | Tests | Vitest, Supertest, frontend unit tests, Playwright browser verification |
 
-## Fresh first-use state
+## Financial Logic
 
-On a new active database the local owner exists with **zero financial records**:
+I want Financer to maintain accurate financial records rather than simply displaying numbers on a dashboard.
 
-- Starting bank balance: ₹0
-- Total income: ₹0
-- Total expenses: ₹0
-- Transactions: 0
-- Budgets: 0
-- Savings goals: 0
-- Savings contributions: 0
-- Internal transfers: 0
-- Wishlist items: 0
-- Historical financial periods: none
 
-When you first open the app, the **Set up your Financer workspace** screen asks for:
+- Every financial period starts on the 4th of the month and ends on the 3rd of the following month.
+- The opening bank balance is treated as a fixed snapshot.
+- Current balance is calculated using the opening balance, credits, debits and internal transfers.
+- Credits and debits are maintained as separate transaction types.
+- Transfers between the bank account and savings buckets are not counted as income or expenses.
+- Dream Savings, Big Savings and Emergency Savings maintain separate balances.
+- Budget warnings never prevent me from recording a legitimate transaction.
+- Money calculations use integer paise to avoid floating-point precision errors.
 
-1. **Opening financial period** — the month of your first period (periods always run from the 4th to the 3rd).
-2. **Starting bank balance** — entered manually by you and stored as the period's **opening bank balance**, never as income. Entering `₹0` keeps the balance at ₹0.
-3. **Initial budgets** — optional; leave categories blank to skip.
-4. **Savings goals** — optional Big Savings target and/or Emergency Fund.
-5. **Wishlist dreams** — optional; each dream creates its own Dream Savings goal.
+I'm designing the backend around these financial rules so that calculations remain consistent as the application grows.
 
-Only the opening period and starting balance are required. Budgets, savings goals, and wishlist entries can all be added later. Big Savings and Emergency Fund can also be enabled later from the Savings pages.
+## Privacy and Security
 
-No fake transactions, demo balances, or old development records are created or shown.
+Privacy is one of the most important parts of Financer.
 
-## Active database and separation from old development data
+I'm keeping the source code public while ensuring that personal financial information does not become part of the public repository.
 
-The active application uses the Docker PostgreSQL database **`financer_personal`** on `127.0.0.1:5432`, configured by `DATABASE_URL` in `backend/.env` (git-ignored).
-
-The previous development database **`financer`** (121 fictional seeded transactions, 6 periods, 4 wishlist items) is preserved unchanged in the same Docker volume for recovery. A verified custom-format dump was also written outside Git:
-
-```text
-backups/financer-financer-20261222T062557Z.dump
-```
-
-Backups are git-ignored (`backups/`, `*.dump`). No old data is copied into the active account. The app never silently switches between databases.
-
-The active clean database also has a pre-first-use dump:
-
-```text
-backups/financer-financer_personal-20261222T062908Z.dump
-```
-
-## Requirements on Windows
-
-- Windows 10/11
-- [Node.js](https://nodejs.org/) 22.12 or newer (with npm)
-- [Docker Desktop for Windows](https://www.docker.com/products/docker-desktop/) with the WSL 2 backend, running and healthy
-- PostgreSQL 17 Docker image is pulled automatically by `docker compose`
-
-## First-time installation (Windows PowerShell)
-
-From the repository root:
-
-```powershell
-# 1. Install dependencies
-npm install
-cd backend
-npm install
-cd ..
-
-# 2. Start local PostgreSQL (persistent Docker volume, loopback only)
-docker compose up -d
-
-# 3. Create the active clean database (only once)
-docker exec financer-postgres createdb -U financer financer_personal
-```
-
-Configure `backend/.env` locally (it is git-ignored; never commit it). Example shape:
-
-```dotenv
-NODE_ENV=development
-HOST=127.0.0.1
-PORT=3001
-DATABASE_URL=postgresql://financer:<local-password>@127.0.0.1:5432/financer_personal?schema=public
-CORS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173
-LOCAL_OWNER_EMAIL=abhinav.parashar.agc@gmail.com
-LOCAL_OWNER_FULL_NAME=Abhinav Parashar
-```
-
-Use the same local password configured in the root `.env` for Docker Compose. Do not change the database password unless you also update both ignored `.env` files.
-
-Apply database migrations:
-
-```powershell
-cd backend
-npm run db:deploy
-```
+My approach includes:
 
 On first backend start, the single local owner (`Abhinav Parashar <abhinav.parashar.agc@gmail.com>`) is created automatically if it does not already exist. Do **not** run `npm run db:seed` for the personal workspace — that script is only for the old fictional demo database.
 
@@ -117,6 +61,32 @@ Use two terminals from the repository root.
 
 ```powershell
 cd "D:\SKILLS\Vibe Codes\Financer\backend"
+npm run dev
+```
+
+Expected log lines:
+
+```text
+local owner identity ready
+database readiness check passed
+FINANCER backend listening   host: 127.0.0.1, port: 3001
+```
+
+The application currently uses fictional demonstration data in browser memory. Backend persistence, Google authentication and account-level data isolation are planned capabilities, not yet implemented.
+
+## Running Locally
+
+### Prerequisites
+
+- Node.js 22 LTS or newer.
+- npm 11 or newer.
+
+### Installation
+
+```bash
+git clone https://github.com/Abhinav-Parashar-Agra/Financer.git
+cd Financer
+npm install
 npm run dev
 ```
 
