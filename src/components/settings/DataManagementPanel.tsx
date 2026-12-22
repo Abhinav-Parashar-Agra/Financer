@@ -41,7 +41,7 @@ export function DataManagementPanel({ onRequestReset }: { onRequestReset: () => 
         description={
           mode === 'demo'
             ? "Everything you see in Financer demo mode is fictional sample data held in memory. There is no database layer in this mode, so this page won't offer a pretend export or claim your data is stored securely."
-            : 'Live mode reads and writes your local Financer PostgreSQL database through the Day 2 API. Financial writes are validated, atomic and idempotent; balances are only shown as live after a confirmed refresh.'
+            : 'Live mode reads and writes your local Financer PostgreSQL database through the local API. Financial writes are validated, atomic and idempotent; balances are only shown as live after a confirmed refresh.'
         }
       />
 
@@ -89,8 +89,8 @@ export function DataManagementPanel({ onRequestReset }: { onRequestReset: () => 
           <dt className="text-[11px] font-semibold text-[#8A857E]">Data source</dt>
           <dd className="mt-1 text-[12.5px] leading-relaxed text-[#5C5954]">
             {mode === 'demo'
-              ? 'Demo mode is active. Switch to Live API to use the local backend; Google sign-in arrives in Day 4, so live mode will show a sign-in-required screen until then.'
-              : 'Live API mode is active. Authentication remains a Day 4 prerequisite; until then the production backend rejects protected routes with 401, and this screen never substitutes demo data as live.'}
+              ? 'Demo mode is active. Switch to Live API to use your local PostgreSQL database through the backend.'
+              : 'Live API mode is active. The backend resolves the single local owner server-side; this screen never substitutes demo data as live.'}
           </dd>
         </div>
       </dl>
@@ -185,9 +185,9 @@ export function DataManagementPanel({ onRequestReset }: { onRequestReset: () => 
 
       <p className="mt-4 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-[#77736D]">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8C8881]" aria-hidden="true" />
-        No export/import files are created in this milestone. Because data is stored locally,
-        keep backups of your PostgreSQL volume outside the repository if you use live mode for
-        real records.
+        Because data is stored locally, take regular PostgreSQL backups (see
+        <code className="mx-1 rounded bg-[#F3EFE9] px-1 py-0.5 text-[11px]">docs/BACKUP_RESTORE.md</code>)
+        and keep backup files outside the repository.
       </p>
     </div>
   );

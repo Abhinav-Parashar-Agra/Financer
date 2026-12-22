@@ -30,12 +30,13 @@ import { formatINR } from '@/utils/format';
 type ActivityTab = 'all' | 'contributions' | 'withdrawals';
 
 export default function EmergencyFundPage() {
-  const { state, mode } = useFinance();
+  const { state, mode, createSavingsGoal } = useFinance();
   const [addOpen, setAddOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [activityTab, setActivityTab] = useState<ActivityTab>('all');
 
   const buckets = getBucketBalances(state);
+  const hasGoal = state.goals.some((item) => item.bucket === 'emergency');
   const history = useMemo(() => getContributionsForBucket(state, 'emergency'), [state]);
   const totals = getContributionTotals(history);
   const contributions = history.filter((item) => item.kind === 'contribution');
@@ -60,18 +61,35 @@ export default function EmergencyFundPage() {
           </>
         }
         actions={
-          <>
-            <Button variant="outline" onClick={() => setWithdrawOpen(true)}>
-              <Minus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
-              Record withdrawal
-            </Button>
-            <Button onClick={() => setAddOpen(true)}>
+          hasGoal ? (
+            <>
+              <Button variant="outline" onClick={() => setWithdrawOpen(true)}>
+                <Minus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+                Record withdrawal
+              </Button>
+              <Button onClick={() => setAddOpen(true)}>
+                <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+                Add money
+              </Button>
+            </>
+          ) : (
+            <Button onClick={() => void createSavingsGoal('emergency')}>
               <Plus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
-              Add money
+              Enable Emergency Fund
             </Button>
-          </>
+          )
         }
       />
+
+      {!hasGoal ? (
+        <div className="flex items-start gap-2.5 rounded-[18px] border border-[#DCEBE2] bg-[#F6FBF8] px-4 py-3 text-[12.5px] leading-relaxed text-[#1D4534]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1B7451]" strokeWidth={1.9} aria-hidden="true" />
+          <p>
+            Emergency Fund is not enabled yet. Use <strong>Enable Emergency Fund</strong> above to
+            create your no-target cushion, then start adding money.
+          </p>
+        </div>
+      ) : null}
 
       <section
         aria-labelledby="emergency-balance-heading"

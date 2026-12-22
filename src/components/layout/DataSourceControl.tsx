@@ -54,7 +54,7 @@ export function DataSourceControl() {
               </span>
             </span>
             <span className="text-[11px] font-normal text-[#77736D]">
-              Backend-validated data (sign-in needed until Day 4)
+              Local PostgreSQL · validated on the backend
             </span>
           </span>
         </SelectItem>

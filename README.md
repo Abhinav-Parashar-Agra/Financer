@@ -1,6 +1,6 @@
 # Financer
 
-**Take Control of Every Rupee.**
+Financer is a **single-user, local-first personal finance application for Windows**. It runs a React frontend on your computer and stores all live financial data in one persistent PostgreSQL database managed through Docker, exposed only on `127.0.0.1`.
 
 Financer focuses on keeping financial records organized, maintaining spending discipline and making personal financial management easier. I'm building it with privacy, reliable financial calculations and a clean, premium user experience as the main priorities.
 
@@ -58,35 +58,26 @@ I'm keeping the source code public while ensuring that personal financial inform
 
 My approach includes:
 
-The dev and preview servers bind to `127.0.0.1`, not the network. No environment file is required for Day 1 frontend demo mode. `.env.example` documents variables for both frontend and backend and contains no secrets.
+On first backend start, the single local owner (`Abhinav Parashar <abhinav.parashar.agc@gmail.com>`) is created automatically if it does not already exist. Do **not** run `npm run db:seed` for the personal workspace — that script is only for the old fictional demo database.
 
-### Backend setup (Day 2)
+## Launch Financer locally
 
-Prerequisites: Node.js 22.12+ (verified on Node 26), npm 11+, and PostgreSQL 17 (local install or Docker — `docker-compose.yml` is provided). No PostgreSQL credentials are stored in the repository.
+Use two terminals from the repository root.
 
-```bash
-# From the repository root — start local PostgreSQL bound to 127.0.0.1 only
-# (set POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB in an ignored .env or shell; see .env.example)
-docker compose up -d
+**Terminal 1 — backend:**
 
-cd backend
-cp .env.example .env                 # edit DATABASE_URL etc. locally (backend/.env is git-ignored)
-npm install                          # also runs `prisma generate` (postinstall)
-npm run db:deploy                    # apply migrations (dev: npm run db:migrate)
-npm run db:seed                      # fictional demo data; verifies reconciliation; skips if already seeded
-npm run dev                          # tsx watch src/server.ts on http://127.0.0.1:3001
-# npm run build && npm start         # production build → dist/server.js
-# npm run typecheck                  # prisma generate + tsc --noEmit
-# npm run db:status                  # migration status
-
-# Tests — create financer_test in local PostgreSQL and point backend/.env.test at it:
-#   TEST_DATABASE_URL=postgresql://financer:<password>@127.0.0.1:5432/financer_test?schema=public
-#   (see backend/.env.example; copy to backend/.env.test, git-ignored)
-npm run db:test:create               # optional: creates the *_test database if missing
-npm test                             # Vitest: unit + integration against real PostgreSQL test DB
+```powershell
+cd "D:\SKILLS\Vibe Codes\Financer\backend"
+npm run dev
 ```
 
-Environment highlights: `DATABASE_URL` (required, PostgreSQL URL), `HOST=127.0.0.1`, `PORT=3001`, `CORS_ORIGINS` (exact origins), `MAX_AMOUNT_RUPEES` (default 10000000), timeouts/pool/rate-limit/logging settings — all validated in `backend/src/config/env.ts`; unsafe configs (remote DB, non-loopback bind, wildcard CORS, test DB without `_test` suffix) are refused with variable names only. `npm run db:deploy` must be run before `npm start`; `/api/v1/ready` reports `503 SCHEMA_NOT_READY` if migrations are missing and `503 SERVICE_NOT_READY` if PostgreSQL is unreachable.
+Expected log lines:
+
+```text
+local owner identity ready
+database readiness check passed
+FINANCER backend listening   host: 127.0.0.1, port: 3001
+```
 
 The application currently uses fictional demonstration data in browser memory. Backend persistence, Google authentication and account-level data isolation are planned capabilities, not yet implemented.
 

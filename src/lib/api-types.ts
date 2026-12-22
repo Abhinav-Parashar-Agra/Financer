@@ -97,6 +97,16 @@ export interface PeriodSummaryDto extends PeriodDto {
   transactionCount: number;
 }
 
+export interface SetupInitializeResponseDto {
+  period: PeriodDto;
+  openingBalance: string;
+  summary: {
+    budgets: number;
+    savingsGoals: number;
+    wishlistItems: number;
+  };
+}
+
 export interface AccountSavingsDto {
   goalId: string;
   bucket: 'dream' | 'big' | 'emergency';

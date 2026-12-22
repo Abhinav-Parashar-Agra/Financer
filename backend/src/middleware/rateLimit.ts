@@ -31,10 +31,9 @@ export interface RateLimiters {
 
 /**
  * Rate-limiting architecture: a general limiter for every protected API call
- * and a stricter limiter for non-GET financial writes. Keys fall back to IP
- * today and automatically switch to per-user buckets once authentication is
- * wired on Day 4. In-memory store is appropriate for a single local process; a
- * shared store would be required if the backend were ever deployed multi-node.
+ * and a stricter limiter for non-GET financial writes. Keys use the
+ * server-established local owner identity, falling back to IP. In-memory store
+ * is appropriate for this single local process.
  */
 export function createRateLimiters(config: AppConfig): RateLimiters | null {
   if (!config.rateLimitEnabled) return null;

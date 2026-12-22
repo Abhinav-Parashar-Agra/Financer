@@ -13,6 +13,7 @@ import type {
   FinanceState,
   MutationOptions,
   NewTransactionInput,
+  SetupInitializeInput,
   TransactionCorrectInput,
   TransactionMetadataInput,
   User,
@@ -155,6 +156,50 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [demo, live, mode],
   );
 
+  const createSavingsGoal = useCallback(
+    (bucket: 'big' | 'emergency', targetPaise?: number | null): Promise<ActionResult> => {
+      if (mode === 'live') return live.createSavingsGoal(bucket, targetPaise);
+      return Promise.resolve({
+        ok: false,
+        error: 'Creating savings goals is available in live mode only.',
+      });
+    },
+    [live, mode],
+  );
+
+  const completeSetup = useCallback(
+    (input: SetupInitializeInput, options?: MutationOptions): Promise<ActionResult> => {
+      if (mode === 'live') return live.completeSetup(input, options);
+      return Promise.resolve({
+        ok: false,
+        error: 'First-use setup is available in live mode only.',
+      });
+    },
+    [live, mode],
+  );
+
+  const createPeriod = useCallback(
+    (periodKey: string, openingBalancePaise: number): Promise<ActionResult> => {
+      if (mode === 'live') return live.createPeriod(periodKey, openingBalancePaise);
+      return Promise.resolve({
+        ok: false,
+        error: 'Opening financial periods is available in live mode only.',
+      });
+    },
+    [live, mode],
+  );
+
+  const closePeriod = useCallback(
+    (periodId: string): Promise<ActionResult> => {
+      if (mode === 'live') return live.closePeriod(periodId);
+      return Promise.resolve({
+        ok: false,
+        error: 'Closing financial periods is available in live mode only.',
+      });
+    },
+    [live, mode],
+  );
+
   const updatePreferences = useCallback(
     (patch: Partial<UserPreferences>): Promise<ActionResult> => {
       if (mode === 'live') return live.updatePreferences(patch);
@@ -187,6 +232,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       liveStatus: live.liveStatus,
       liveError: live.liveError,
       liveErrorCode: live.liveErrorCode,
+      setupOwner: live.setupOwner,
       lastSyncedAt: live.lastSyncedAt,
       isStale: live.isStale,
       hasLiveSnapshot: live.state !== null,
@@ -206,6 +252,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       updateBigTarget,
       addBudget,
       updateBudgetLimit,
+      createSavingsGoal,
+      completeSetup,
+      createPeriod,
+      closePeriod,
       updatePreferences,
       updateProfile,
       resetDemo,
@@ -219,6 +269,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       live.liveStatus,
       live.liveError,
       live.liveErrorCode,
+      live.setupOwner,
       live.lastSyncedAt,
       live.isStale,
       live.state,
@@ -238,6 +289,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       updateBigTarget,
       addBudget,
       updateBudgetLimit,
+      createSavingsGoal,
+      completeSetup,
+      createPeriod,
+      closePeriod,
       updatePreferences,
       updateProfile,
       resetDemo,

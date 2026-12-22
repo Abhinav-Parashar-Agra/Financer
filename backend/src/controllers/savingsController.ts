@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { getAuth } from '../middleware/auth.js';
 import { getIdempotencyKey } from '../middleware/idempotency.js';
 import {
+  createSavingsGoal,
   createSavingsTransfer,
   getSavingsOverview,
   getSavingsTransfer,
@@ -26,6 +27,22 @@ export function createSavingsController(ctx: ServiceContext) {
       const { userId } = getAuth(req);
       const query = parseOrThrow(schemas.savingsGoalListQuery, req.query);
       sendSuccess(req, res, 200, await listSavingsGoals(ctx, userId, query));
+    },
+
+    async createGoal(req: Request, res: Response): Promise<void> {
+      const { userId } = getAuth(req);
+      const body = parseOrThrow(schemas.savingsGoalCreateBody, req.body);
+      const result = await createSavingsGoal(
+        ctx,
+        userId,
+        {
+          bucket: body.bucket,
+          targetPaise: body.target ?? null,
+        },
+        getIdempotencyKey(req),
+        req.requestId,
+      );
+      sendIdempotent(req, res, result);
     },
 
     async updateGoal(req: Request, res: Response): Promise<void> {

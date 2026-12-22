@@ -13,7 +13,7 @@
 import { Prisma } from '../generated/prisma/client.js';
 import { BUCKET_LABELS } from '../domain/categories.js';
 import { ErrorCodes, conflict, notFound, validationError } from '../errors/AppError.js';
-import { findAccountById, findAccountByType, lockAccounts } from '../repositories/accountRepository.js';
+import { createAccount, findAccountById, findAccountByType, lockAccounts } from '../repositories/accountRepository.js';
 import { createAuditEvent } from '../repositories/auditRepository.js';
 import { findCategoryBySlug } from '../repositories/categoryRepository.js';
 import { findPeriodById, lockPeriod } from '../repositories/periodRepository.js';
@@ -142,6 +142,76 @@ export async function listSavingsGoals(
     items: filtered.map((entry) => toGoalDto(entry.goal, entry.balancePaise)),
     buckets: toBucketBalancesDto(await getBucketBalances(ctx.prisma, userId)),
   };
+}
+
+export interface CreateSavingsGoalInput {
+  bucket: 'big' | 'emergency';
+  targetPaise: bigint | null;
+}
+
+/**
+ * Create the single Big Savings or Emergency Fund goal for the local owner.
+ * Goals are never created implicitly; the first-use setup flow or this
+ * idempotent endpoint opts into them.
+ */
+export async function createSavingsGoal(
+  ctx: ServiceContext,
+  userId: string,
+  input: CreateSavingsGoalInput,
+  idempotencyKey: string,
+  requestId: string,
+) {
+  return runIdempotent(ctx, {
+    userId,
+    scope: 'savings.goals.create',
+    key: idempotencyKey,
+    request: {
+      bucket: input.bucket,
+      targetPaise: input.targetPaise === null ? null : input.targetPaise.toString(),
+    },
+    execute: async (tx) => {
+      const upper = input.bucket === 'big' ? 'BIG' : 'EMERGENCY';
+      const existing = await findGoalByBucket(tx, userId, upper);
+      if (existing) {
+        throw conflict(
+          ErrorCodes.SAVINGS_GOAL_ALREADY_EXISTS,
+          `${BUCKET_LABELS[upper]} already exists.`,
+        );
+      }
+      const account = await createAccount(tx, {
+        userId,
+        name: BUCKET_LABELS[upper],
+        type: input.bucket === 'big' ? 'SAVINGS_BIG' : 'SAVINGS_EMERGENCY',
+      });
+      const goal = await tx.savingsGoal.create({
+        data: {
+          userId,
+          accountId: account.id,
+          bucket: upper,
+          title: BUCKET_LABELS[upper],
+          targetAmountPaise: input.bucket === 'big' ? input.targetPaise : null,
+          status: 'ACTIVE',
+        },
+        include: { account: true, wishlistItem: true },
+      });
+      await createAuditEvent(tx, {
+        userId,
+        action: 'SAVINGS_GOAL_CREATED',
+        entityType: 'SAVINGS_GOAL',
+        entityId: goal.id,
+        metadata: {
+          bucket: upper,
+          targetPaise: goal.targetAmountPaise === null ? null : goal.targetAmountPaise.toString(),
+        },
+        requestId,
+      });
+      return {
+        statusCode: 201,
+        data: toGoalDto(goal, 0n),
+        resourceId: goal.id,
+      };
+    },
+  });
 }
 
 export async function updateSavingsGoal(

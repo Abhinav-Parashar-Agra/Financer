@@ -19,6 +19,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
     "db:seed": "tsx prisma/seed.ts",
+    "db:backup": "tsx scripts/backup-database.ts",
+    "db:restore": "tsx scripts/restore-database.ts",
     "db:test:create": "tsx scripts/create-test-database.ts",
     "postinstall": "prisma generate"
   },

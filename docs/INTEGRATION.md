@@ -6,18 +6,17 @@ contract changes were required.
 
 ## 1. Data sources and isolation
 
-- **Demo mode** (`dataSource: 'demo'`, default): the original in-memory fictional
-  dataset and reducer from Day 1. It stays available as a fallback from the top
-  bar data-source switch and Settings → Data management.
-- **Live mode** (`dataSource: 'live'`): a complete snapshot loaded from the
-  backend API. Demo and live state live in separate provider state and are never
-  merged. Switching to live mode reloads from the backend; switching to demo
-  mode restores the untouched demo state (or resets it via Settings).
-- **Authentication boundary (Day 4):** the production backend intentionally uses
-  `noIdentityResolver`, so protected routes return `401 UNAUTHENTICATED`. Live
-  mode shows a sign-in-required gate with retry and “Continue in demo mode”; it
-  never displays demo data as live. No production bypass, header, query
-  parameter or hardcoded identity was added. Integration tests use only the
+- **Live mode** (`dataSource: 'live'`, default): a complete snapshot loaded from
+  the backend API and stored in local PostgreSQL. It loads automatically on
+  launch and after every refresh.
+- **Demo mode** (`dataSource: 'demo'`): the original in-memory fictional dataset
+  and reducer from Day 1. It stays available as a clearly labelled fallback from
+  the top bar data-source switch and Settings → Data management. Demo and live
+  state live in separate provider state and are never merged.
+- **Identity boundary:** the production backend resolves the single local owner
+  server-side from PostgreSQL (`users.is_local_owner`). Protected routes no
+  longer return 401 for normal use; no production bypass, header, query
+  parameter or hardcoded identity is accepted. Integration tests use only the
   backend's test harness resolver on the isolated `*_test` database.
 
 ## 2. API layer
@@ -88,21 +87,23 @@ Endpoints are wrapped in typed service groups: `dashboard`, `accounts`,
 
 ## 6. Loading, empty and error states
 
-- `DataSourceGate` renders a styled loading/unauthorized/empty/offline/503/error
-  screen whenever live mode has no backend-confirmed snapshot.
-- Empty workspace (no financial periods) shows an explanatory empty state.
+- `DataSourceGate` renders a styled loading/local-owner-unavailable/empty/
+  offline/503/error screen whenever live mode has no backend-confirmed snapshot.
+- Empty workspace (no financial periods) shows an explanatory empty state; the
+  new Settings → Financial periods panel opens periods with their opening bank
+  balance and closes finished periods.
 - `StaleDataBanner` and mode-aware `DataStatusBadge` mark unconfirmed snapshots.
 - 400 validation issues map to inline field errors while preserving user input.
-- 401 → sign-in-required gate; 404 → backend resource message; 409 → domain
-  message (closed period, insufficient balance, duplicate, idempotency reuse);
-  429 → wait/retry message; 503 → database/readiness hint; network/timeout →
-  offline guidance with input preserved.
+- 401 → local-owner-unavailable gate; 404 → backend resource message; 409 →
+  domain message (closed period, insufficient balance, duplicate, idempotency
+  reuse); 429 → wait/retry message; 503 → database/readiness hint;
+  network/timeout → offline guidance with input preserved.
 
-## 7. Known limitations (Day 3)
+## 7. Known limitations
 
-- Google OAuth is Day 4; production protected endpoints remain `401` by design.
-  Live browser verification used the backend test-only identity resolver through
-  Playwright request interception, not production code.
+- Google OAuth, registration, passwords/PINs and multi-user accounts are
+  intentionally absent: Financer is a single-owner application bound to
+  127.0.0.1 and protected by the local machine account.
 - The Day 2 wishlist schema/DTO has no notes/description field, so a per-dream
   Notes input cannot be persisted without a schema/contract change (out of scope
   today).

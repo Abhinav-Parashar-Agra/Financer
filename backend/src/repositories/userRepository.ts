@@ -9,14 +9,18 @@ export async function findUserByEmail(db: Db, email: string): Promise<User | nul
   return db.user.findUnique({ where: { email } });
 }
 
-export async function findUserByGoogleSubject(db: Db, subject: string): Promise<User | null> {
-  return db.user.findUnique({ where: { googleSubject: subject } });
+export async function findLocalOwner(db: Db): Promise<User | null> {
+  return db.user.findFirst({ where: { isLocalOwner: true } });
+}
+
+export async function findOldestUser(db: Db): Promise<User | null> {
+  return db.user.findFirst({ orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
 }
 
 export interface CreateUserData {
   email: string;
   fullName: string;
-  googleSubject?: string | null;
+  isLocalOwner?: boolean;
   college?: string | null;
   course?: string | null;
   currency?: string;
@@ -28,7 +32,7 @@ export async function createUser(db: Db, data: CreateUserData): Promise<User> {
     data: {
       email: data.email,
       fullName: data.fullName,
-      googleSubject: data.googleSubject ?? null,
+      isLocalOwner: data.isLocalOwner ?? false,
       college: data.college ?? null,
       course: data.course ?? null,
       currency: data.currency ?? 'INR',

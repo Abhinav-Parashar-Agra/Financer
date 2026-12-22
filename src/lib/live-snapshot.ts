@@ -5,14 +5,18 @@ import type {
   PeriodSummaryDto,
   SavingsTransferDto,
   TransactionDto,
+  UserDto,
 } from './api-types';
 import { buildLiveFinanceState } from './live-adapters';
 import type { FinanceState } from '@/types/finance';
 
 export class EmptyWorkspaceError extends Error {
-  constructor() {
+  readonly owner?: UserDto;
+
+  constructor(owner?: UserDto) {
     super('No financial periods exist for this account yet.');
     this.name = 'EmptyWorkspaceError';
+    this.owner = owner;
   }
 }
 
@@ -73,7 +77,7 @@ export async function loadLiveSnapshot(
   const [meResult, periodsResult] = await Promise.all([client.me.get(), client.periods.list()]);
   const periods: PeriodSummaryDto[] = periodsResult.data.items;
   if (periods.length === 0) {
-    throw new EmptyWorkspaceError();
+    throw new EmptyWorkspaceError(meResult.data);
   }
 
   const periodKeys = new Set(periods.map((period) => period.periodKey));
