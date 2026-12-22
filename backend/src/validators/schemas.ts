@@ -254,6 +254,37 @@ export function createSchemas(maxPaise: bigint) {
       }),
 
     // ── Financial periods ──────────────────────────────────────────────────
+    setupInitializeBody: z.strictObject({
+      periodKey: periodKeySchema,
+      openingBalance: nonNegativeMoney(),
+      budgets: z
+        .array(
+          z.strictObject({
+            category: trimmedString(1, 40, 'Category'),
+            limit: money(),
+          }),
+        )
+        .max(6)
+        .optional(),
+      savingsGoals: z
+        .strictObject({
+          bigTarget: money().optional(),
+          emergencyFund: z.boolean().optional(),
+        })
+        .optional(),
+      wishlist: z
+        .array(
+          z.strictObject({
+            name: trimmedString(2, 52, 'Dream name'),
+            price: money(),
+            productUrl: productUrlSchema.nullable().optional(),
+            artwork: artworkSchema.optional(),
+          }),
+        )
+        .max(20)
+        .optional(),
+    }),
+
     periodCreateBody: z.strictObject({
       periodKey: periodKeySchema,
       openingBalance: nonNegativeMoney(),
@@ -273,6 +304,20 @@ export function createSchemas(maxPaise: bigint) {
     savingsGoalUpdateBody: z.strictObject({
       target: money(),
     }),
+    savingsGoalCreateBody: z
+      .strictObject({
+        bucket: z.enum(['big', 'emergency']),
+        target: money().optional(),
+      })
+      .superRefine((value, ctx) => {
+        if (value.bucket === 'emergency' && value.target !== undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['target'],
+            message: 'Emergency Fund has no target; omit target.',
+          });
+        }
+      }),
     savingsGoalListQuery: z.strictObject({
       bucket: z.enum(['dream', 'big', 'emergency']).optional(),
     }),

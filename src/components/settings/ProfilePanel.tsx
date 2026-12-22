@@ -73,8 +73,8 @@ export function ProfilePanel() {
         title="Profile"
         description={
           mode === 'demo'
-            ? 'This is a fictional demo profile used to personalise the interface. Nothing here is tied to a real account, and Google profile sync is planned for a later milestone.'
-            : 'This profile is stored in your local Financer database. Updates are validated and saved through PATCH /me; Google profile sync is planned for a later milestone.'
+            ? 'This is a fictional demo profile used to personalise the interface. Nothing here is tied to a real account or saved to the database.'
+            : 'This profile is the single local owner stored in your local Financer database. Updates are validated and saved through PATCH /me.'
         }
       />
 

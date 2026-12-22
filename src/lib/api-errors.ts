@@ -43,10 +43,10 @@ export function describeApiError(error: unknown): DescribedApiError {
   if (error.status === 401) {
     return {
       message:
-        'Sign-in is required. Google sign-in arrives in Day 4 — continue in demo mode for now.',
+        'The local Financer owner profile is unavailable. Check that PostgreSQL and the local backend are running, then retry.',
       code: error.code,
       fieldErrors,
-      retryable: false,
+      retryable: true,
       kind: error.kind,
       status: error.status,
     };

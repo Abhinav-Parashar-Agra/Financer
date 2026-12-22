@@ -11,6 +11,7 @@ import type {
   FinancialPeriod,
   MutationOptions,
   NewTransactionInput,
+  SetupInitializeInput,
   TransactionCorrectInput,
   TransactionMetadataInput,
   User,
@@ -41,6 +42,8 @@ export interface FinanceContextValue {
   liveStatus: LiveDataStatus;
   liveError: string | null;
   liveErrorCode: string | null;
+  /** Local owner profile for the empty workspace setup screen (live only). */
+  setupOwner: User | null;
   /** ISO timestamp of the last fully confirmed live snapshot. */
   lastSyncedAt: string | null;
   /** True when the last live refresh failed and displayed live data is not confirmed current. */
@@ -75,6 +78,13 @@ export interface FinanceContextValue {
   updateBigTarget: (targetPaise: number) => Promise<ActionResult>;
   addBudget: (category: BudgetCategory, limitPaise: number) => Promise<ActionResult>;
   updateBudgetLimit: (budgetId: string, limitPaise: number) => Promise<ActionResult>;
+  createSavingsGoal: (
+    bucket: 'big' | 'emergency',
+    targetPaise?: number | null,
+  ) => Promise<ActionResult>;
+  completeSetup: (input: SetupInitializeInput, options?: MutationOptions) => Promise<ActionResult>;
+  createPeriod: (periodKey: string, openingBalancePaise: number) => Promise<ActionResult>;
+  closePeriod: (periodId: string) => Promise<ActionResult>;
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<ActionResult>;
   updateProfile: (
     patch: Pick<User, 'fullName' | 'email' | 'college' | 'course'>,

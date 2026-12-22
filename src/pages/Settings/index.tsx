@@ -24,6 +24,7 @@ import {
   PrivacyPanel,
 } from '@/components/settings/InfoPanels';
 import { NotificationsPanel } from '@/components/settings/NotificationsPanel';
+import { PeriodsPanel } from '@/components/settings/PeriodsPanel';
 import { ProfilePanel } from '@/components/settings/ProfilePanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -46,6 +47,7 @@ type SettingsSection =
   | 'currency'
   | 'financial'
   | 'notifications'
+  | 'periods'
   | 'privacy'
   | 'data'
   | 'auth';
@@ -68,9 +70,10 @@ const SETTINGS_NAV: SettingsNavItem[] = [
     icon: CalendarRange,
   },
   { id: 'notifications', label: 'Notifications', hint: 'In-app alerts only', icon: BellRing },
+  { id: 'periods', label: 'Financial periods', hint: '4th–3rd cycle', icon: CalendarRange },
   { id: 'privacy', label: 'Privacy', hint: 'Local-first guarantees', icon: ShieldCheck },
-  { id: 'data', label: 'Data management', hint: 'In-memory demo data', icon: Database },
-  { id: 'auth', label: 'Authentication', hint: 'Google sign-in (planned)', icon: KeyRound },
+  { id: 'data', label: 'Data management', hint: 'Refresh & persistence', icon: Database },
+  { id: 'auth', label: 'Local owner', hint: 'Single-user local identity', icon: KeyRound },
 ];
 
 export default function SettingsPage() {
@@ -180,11 +183,11 @@ export default function SettingsPage() {
                 {section === 'currency' ? <CurrencyPanel /> : null}
                 {section === 'financial' ? <FinancialPreferencesPanel /> : null}
                 {section === 'notifications' ? <NotificationsPanel /> : null}
+                {section === 'periods' ? <PeriodsPanel /> : null}
                 {section === 'privacy' ? <PrivacyPanel /> : null}
                 {section === 'data' ? (
                   <DataManagementPanel onRequestReset={() => setResetOpen(true)} />
                 ) : null}
-                {/* Auth panel unchanged: Day 4 OAuth is not implemented today. */}
                 {section === 'auth' ? <AuthenticationPanel /> : null}
               </motion.div>
             </AnimatePresence>

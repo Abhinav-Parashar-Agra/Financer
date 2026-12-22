@@ -6,7 +6,7 @@ import { systemClock, type Clock } from './lib/clock.js';
 import { createLogger, type Logger } from './lib/logger.js';
 import {
   createIdentityMiddleware,
-  noIdentityResolver,
+  createLocalOwnerResolver,
   type IdentityResolver,
 } from './middleware/auth.js';
 import { createCorsMiddleware } from './middleware/cors.js';
@@ -22,9 +22,9 @@ export interface CreateAppDeps {
   clock?: Clock;
   logger?: Logger;
   /**
-   * Identity resolver. Defaults to `noIdentityResolver` (no identity is ever
-   * established). Only the test harness injects a resolver; the production
-   * server never accepts caller-supplied user ids.
+   * Identity resolver. Defaults to the server-side local owner resolver.
+   * Tests may inject a test-only resolver; request-supplied user ids are
+   * never accepted.
    */
   identityResolver?: IdentityResolver;
 }
@@ -58,7 +58,12 @@ export function createApp(deps: CreateAppDeps): FinancerApp {
       type: ['application/json', 'application/*+json'],
     }),
   );
-  app.use(createIdentityMiddleware(deps.identityResolver ?? noIdentityResolver, logger));
+  app.use(
+    createIdentityMiddleware(
+      deps.identityResolver ?? createLocalOwnerResolver(deps.prisma),
+      logger,
+    ),
+  );
   app.use('/api/v1', createApiRouter(ctx));
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));

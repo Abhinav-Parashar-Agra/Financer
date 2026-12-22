@@ -32,6 +32,9 @@ export interface AppConfig {
   logLevel: LogLevel;
   allowNonLoopbackBind: boolean;
   allowRemoteDatabase: boolean;
+  /** Owner profile used when bootstrapping an empty local database. */
+  localOwnerEmail: string;
+  localOwnerFullName: string;
 }
 
 export class ConfigError extends Error {
@@ -54,6 +57,9 @@ const DEFAULT_DEV_CORS = [
 const PLACEHOLDER_PASSWORD = 'change-me-locally';
 const MAX_ALLOWED_RUPEES = 1_000_000_000_000n; // 1 trillion rupees, far inside BIGINT paise
 const MAX_BODY_BYTES = 1_048_576; // 1 MiB hard ceiling for JSON bodies
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DEFAULT_LOCAL_OWNER_EMAIL = 'aarav.mehta@example.com';
+const DEFAULT_LOCAL_OWNER_NAME = 'Aarav Mehta';
 
 export function isLoopbackHost(host: string): boolean {
   const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
@@ -254,10 +260,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   // ── Rate limiting ─────────────────────────────────────────────────────────
   const rateLimitEnabled = readBool('RATE_LIMIT_ENABLED', true);
   const rateLimitWindowMs = readInt('RATE_LIMIT_WINDOW_MS', 60_000, 1000, 3_600_000);
-  const rateLimitMax = readInt('RATE_LIMIT_MAX', 300, 1, 1_000_000);
-  const rateLimitWriteMax = readInt('RATE_LIMIT_WRITE_MAX', 60, 1, 1_000_000);
+  // A single live snapshot refresh fans out to several GETs, so the local
+  // single-user defaults leave room for normal interactive use while still
+  // bounding bursts and duplicate financial writes.
+  const rateLimitMax = readInt('RATE_LIMIT_MAX', 1200, 1, 1_000_000);
+  const rateLimitWriteMax = readInt('RATE_LIMIT_WRITE_MAX', 120, 1, 1_000_000);
 
   const logLevel = readEnum<LogLevel>('LOG_LEVEL', LOG_LEVELS, 'info');
+
+  // ── Single local owner profile ────────────────────────────────────────────
+  const localOwnerEmail = (readString('LOCAL_OWNER_EMAIL', DEFAULT_LOCAL_OWNER_EMAIL) as string)
+    .trim()
+    .toLowerCase();
+  if (!EMAIL_PATTERN.test(localOwnerEmail) || localOwnerEmail.length > 320) {
+    fail('LOCAL_OWNER_EMAIL', 'must be a valid email address');
+  }
+  const localOwnerFullName = (
+    readString('LOCAL_OWNER_FULL_NAME', DEFAULT_LOCAL_OWNER_NAME) as string
+  ).trim();
+  if (localOwnerFullName.length < 2 || localOwnerFullName.length > 120) {
+    fail('LOCAL_OWNER_FULL_NAME', 'must be between 2 and 120 characters');
+  }
 
   if (problems.length > 0) {
     throw new ConfigError(
@@ -286,6 +309,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     logLevel,
     allowNonLoopbackBind,
     allowRemoteDatabase,
+    localOwnerEmail,
+    localOwnerFullName,
   };
 }
 
@@ -314,6 +339,8 @@ export function createTestConfig(overrides: Partial<AppConfig> = {}): AppConfig 
     logLevel: 'silent',
     allowNonLoopbackBind: false,
     allowRemoteDatabase: false,
+    localOwnerEmail: DEFAULT_LOCAL_OWNER_EMAIL,
+    localOwnerFullName: DEFAULT_LOCAL_OWNER_NAME,
     ...overrides,
   };
 }

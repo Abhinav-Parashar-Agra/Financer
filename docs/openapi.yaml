@@ -134,6 +134,42 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /setup:
+    post:
+      tags: [Profile]
+      summary: Initialize the empty local workspace with its first financial period and optional starting data
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupInitializeRequest' }
+      responses:
+        '201':
+          description: Workspace initialized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          period: { $ref: '#/components/schemas/FinancialPeriod' }
+                          openingBalance: { $ref: '#/components/schemas/Money' }
+                          summary:
+                            type: object
+                            properties:
+                              budgets: { type: integer }
+                              savingsGoals: { type: integer }
+                              wishlistItems: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /dashboard/summary:
     get:
       tags: [Dashboard]
@@ -634,6 +670,30 @@ paths:
                           buckets: { $ref: '#/components/schemas/BucketBalances' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Savings]
+      summary: Create the Big Savings or Emergency Fund goal for the local owner
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavingsGoalCreateRequest' }
+      responses:
+        '201':
+          description: Savings goal created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SavingsGoal' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /savings/goals/{id}:
     patch:
       tags: [Savings]
@@ -1152,6 +1212,41 @@ components:
       properties:
         periodKey: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: '2027-01' }
         openingBalance: { $ref: '#/components/schemas/Money' }
+    SetupInitializeRequest:
+      type: object
+      additionalProperties: false
+      required: [periodKey, openingBalance]
+      properties:
+        periodKey: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: '2026-12' }
+        openingBalance: { $ref: '#/components/schemas/Money' }
+        budgets:
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, limit]
+            properties:
+              category: { type: string, example: canteen }
+              limit: { $ref: '#/components/schemas/Money' }
+        savingsGoals:
+          type: object
+          additionalProperties: false
+          properties:
+            bigTarget: { $ref: '#/components/schemas/Money' }
+            emergencyFund: { type: boolean }
+        wishlist:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, price]
+            properties:
+              name: { type: string, minLength: 2, maxLength: 52 }
+              price: { $ref: '#/components/schemas/Money' }
+              productUrl: { type: string, format: uri, maxLength: 2048, nullable: true }
+              artwork: { type: string, enum: [headphones, keyboard, camera, earbuds, lamp, sneakers, generic] }
     Category:
       type: object
       properties:
@@ -1348,6 +1443,13 @@ components:
         accountStatus: { type: string, enum: [active, archived] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    SavingsGoalCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [bucket]
+      properties:
+        bucket: { type: string, enum: [big, emergency] }
+        target: { $ref: '#/components/schemas/Money', description: Required in practice for Big Savings contributions; must be omitted for Emergency Fund }
     SavingsGoalUpdateRequest:
       type: object
       additionalProperties: false

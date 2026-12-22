@@ -47,8 +47,8 @@ interface TenantFixture {
   label: string;
 }
 
-async function createTenant(label: string, amount: string): Promise<TenantFixture> {
-  const user = await createTestUser(ctx, { fullName: `${label} User` });
+async function createTenant(label: string, amount: string, isLocalOwner = false): Promise<TenantFixture> {
+  const user = await createTestUser(ctx, { fullName: `${label} User`, isLocalOwner });
   const period = await openPeriod(ctx, user.id, '2026-12', '5000.00');
   const budget = await addBudget(ctx, user.id, period.id, 'zomato', '600.00');
 
@@ -141,31 +141,102 @@ describe('security — authentication interface', () => {
     expect(await prisma.transaction.count()).toBe(0);
   });
 
-  it('production wiring has no authentication bypass (ignores test and authorization headers)', async () => {
-    const tenant = await createTenant('Prod', '100.00');
+  it('production wiring resolves the single local owner and ignores caller-supplied ids', async () => {
+    const owner = await createTenant('Owner', '100.00', true);
+    const other = await createTenant('Other', '250.00');
     const logger = createLogger('silent');
     const { app: productionApp } = createApp({
       config: ctx.config,
       prisma,
       clock: ctx.clock,
       logger,
-      // no identityResolver: defaults to noIdentityResolver
+      // no identityResolver: defaults to the server-side local owner resolver
     });
 
+    // Headers, bearer tokens and query params cannot switch identity.
     const withTestHeader = await request(productionApp)
       .get('/api/v1/transactions')
-      .set('x-test-user-id', tenant.userId);
-    expect(withTestHeader.status).toBe(401);
-    expect(withTestHeader.body.error.code).toBe('UNAUTHENTICATED');
-
-    const withBearer = await request(productionApp)
-      .get('/api/v1/transactions')
-      .set('Authorization', `Bearer ${tenant.userId}`);
-    expect(withBearer.status).toBe(401);
-
+      .set('x-test-user-id', other.userId)
+      .set('Authorization', `Bearer ${other.userId}`);
+    expect(withTestHeader.status).toBe(200);
     const withQuery = await request(productionApp)
-      .get(`/api/v1/transactions?userId=${tenant.userId}`);
-    expect(withQuery.status).toBe(401);
+      .get('/api/v1/transactions')
+      .query({ userId: other.userId });
+    expect(withQuery.status).toBe(400);
+    expect(withQuery.body.error.code).toBe('VALIDATION_ERROR');
+    expect(
+      withTestHeader.body.data.items.every(
+        (t: { description: string }) => !t.description.startsWith('Other'),
+      ),
+    ).toBe(true);
+    expect(withTestHeader.body.data.items).toHaveLength(2);
+    expect(withTestHeader.body.data.items[0].id).toBeTruthy();
+
+    // Writes also land under the local owner, never the supplied other id.
+    const created = await request(productionApp)
+      .post('/api/v1/transactions')
+      .set('x-test-user-id', other.userId)
+      .set('Idempotency-Key', newIdempotencyKey())
+      .send({
+        type: 'debit',
+        amount: '10.00',
+        category: 'zomato',
+        description: 'Owner write only',
+        counterparty: 'Local shop',
+        date: '2026-12-06',
+        userId: other.userId,
+      });
+    expect(created.status).toBe(400); // unknown userId in body rejected by schema
+
+    const validWrite = await request(productionApp)
+      .post('/api/v1/transactions')
+      .set('x-test-user-id', other.userId)
+      .set('Idempotency-Key', newIdempotencyKey())
+      .send({
+        type: 'debit',
+        amount: '10.00',
+        category: 'zomato',
+        description: 'Owner write only',
+        counterparty: 'Local shop',
+        date: '2026-12-06',
+      });
+    expect(validWrite.status).toBe(201);
+    expect(await prisma.transaction.count({ where: { userId: other.userId } })).toBe(2);
+    expect(await prisma.transaction.count({ where: { userId: owner.userId } })).toBe(3);
+  });
+
+  it('production wiring fails closed with 401 when no local owner exists', async () => {
+    const logger = createLogger('silent');
+    const { app: productionApp } = createApp({
+      config: ctx.config,
+      prisma,
+      clock: ctx.clock,
+      logger,
+    });
+    const response = await request(productionApp).get('/api/v1/me');
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe('UNAUTHENTICATED');
+  });
+
+  it('ensureLocalOwner bootstraps once, promotes existing single user and preserves data', async () => {
+    const { ensureLocalOwner } = await import('../../src/services/userService.js');
+    const first = await ensureLocalOwner(ctx);
+    expect(first.isLocalOwner).toBe(true);
+    expect(first.email).toBe(ctx.config.localOwnerEmail);
+    const second = await ensureLocalOwner(ctx);
+    expect(second.id).toBe(first.id);
+    expect(await prisma.user.count()).toBe(1);
+    expect(await prisma.financialAccount.count({ where: { userId: first.id } })).toBe(1);
+    expect(await prisma.savingsGoal.count({ where: { userId: first.id } })).toBe(0);
+    expect(await prisma.financialPeriod.count({ where: { userId: first.id } })).toBe(0);
+    expect(await prisma.transaction.count({ where: { userId: first.id } })).toBe(0);
+
+    await resetTestDatabase(prisma);
+    const legacy = await createTestUser(ctx, { email: 'legacy.owner@example.com' });
+    expect(legacy.isLocalOwner).toBe(false);
+    const promoted = await ensureLocalOwner(ctx);
+    expect(promoted.id).toBe(legacy.id);
+    expect(promoted.isLocalOwner).toBe(true);
   });
 });
 

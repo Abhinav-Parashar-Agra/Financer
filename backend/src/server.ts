@@ -1,10 +1,9 @@
 /**
  * Production/local server entrypoint.
  *
- * Google OAuth is scheduled for Day 4, so this entrypoint wires the explicit
- * "no identity" resolver: every protected route returns 401 UNAUTHENTICATED
- * until real server-side session verification is added. There is deliberately
- * no development authentication bypass here.
+ * Financer is a single-user application bound to loopback. Identity is the
+ * database-marked local owner resolved entirely server-side; no Google OAuth,
+ * registration, session cookie or development authentication bypass exists.
  */
 import dotenv from 'dotenv';
 import { createApp } from './app.js';
@@ -12,8 +11,10 @@ import { ConfigError, loadConfig } from './config/env.js';
 import { systemClock } from './lib/clock.js';
 import { createLogger } from './lib/logger.js';
 import { createPrismaClientFromConfig } from './lib/prisma.js';
-import { noIdentityResolver } from './middleware/auth.js';
+import { createLocalOwnerResolver } from './middleware/auth.js';
+import type { ServiceContext } from './services/context.js';
 import { checkReadiness } from './services/readiness.js';
+import { ensureLocalOwner } from './services/userService.js';
 
 dotenv.config({ quiet: true });
 
@@ -33,13 +34,31 @@ async function main(): Promise<void> {
 
   const logger = createLogger(config.logLevel);
   const prisma = createPrismaClientFromConfig(config);
+  const ctx: ServiceContext = { prisma, config, clock: systemClock, logger };
+
+  // Ensure the single local owner exists before accepting live requests. If
+  // PostgreSQL is down at startup the server still starts for /health and
+  // /ready; the resolver retries owner initialisation on the first request
+  // once the database is available.
+  try {
+    await ensureLocalOwner(ctx);
+    logger.info({}, 'local owner identity ready');
+  } catch (error) {
+    logger.warn(
+      { database: 'unavailable' },
+      'local owner identity could not be initialised at startup; it will be retried when the database is ready',
+    );
+    logger.debug({ error }, 'local owner initialisation error');
+  }
+
+  const identityResolver = createLocalOwnerResolver(prisma, () => ensureLocalOwner(ctx));
 
   const { app } = createApp({
     config,
     prisma,
     logger,
     clock: systemClock,
-    identityResolver: noIdentityResolver,
+    identityResolver,
   });
 
   // Probe readiness once for an early, honest log line. The server still
@@ -59,10 +78,7 @@ async function main(): Promise<void> {
       { host: config.host, port: config.port, nodeEnv: config.nodeEnv, corsOrigins: config.corsOrigins },
       'FINANCER backend listening',
     );
-    logger.warn(
-      {},
-      'authentication provider is not configured yet (Day 4 OAuth); protected routes return 401',
-    );
+    logger.info({}, 'single local owner identity active; no Google OAuth or registration enabled');
   });
 
   server.on('error', (error: NodeJS.ErrnoException) => {

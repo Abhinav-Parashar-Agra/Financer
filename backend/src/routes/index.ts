@@ -7,6 +7,7 @@ import { createHealthController } from '../controllers/healthController.js';
 import { createMeController } from '../controllers/meController.js';
 import { createPeriodController } from '../controllers/periodController.js';
 import { createSavingsController } from '../controllers/savingsController.js';
+import { createSetupController } from '../controllers/setupController.js';
 import { createTransactionController } from '../controllers/transactionController.js';
 import { createWishlistController } from '../controllers/wishlistController.js';
 import { createUserLoader, requireAuth } from '../middleware/auth.js';
@@ -40,6 +41,9 @@ export function createApiRouter(ctx: ServiceContext): Router {
   router.get('/me', ...auth, me.get);
   router.patch('/me', ...auth, me.update);
 
+  const setup = createSetupController(ctx);
+  router.post('/setup', ...auth, requireIdempotencyKey, setup.initialize);
+
   const dashboard = createDashboardController(ctx);
   router.get('/dashboard/summary', ...auth, dashboard.summary);
 
@@ -71,6 +75,7 @@ export function createApiRouter(ctx: ServiceContext): Router {
   const savings = createSavingsController(ctx);
   router.get('/savings', ...auth, savings.overview);
   router.get('/savings/goals', ...auth, savings.listGoals);
+  router.post('/savings/goals', ...auth, requireIdempotencyKey, savings.createGoal);
   router.patch('/savings/goals/:id', ...auth, savings.updateGoal);
   router.get('/savings/transfers', ...auth, savings.listTransfers);
   router.post('/savings/transfers', ...auth, requireIdempotencyKey, savings.createTransfer);

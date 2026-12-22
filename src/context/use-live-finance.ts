@@ -21,8 +21,10 @@ import type {
   FinanceState,
   MutationOptions,
   NewTransactionInput,
+  SetupInitializeInput,
   TransactionCorrectInput,
   TransactionMetadataInput,
+  User,
   UserPreferences,
   WithdrawalInput,
 } from '@/types/finance';
@@ -54,6 +56,7 @@ export interface LiveFinanceController {
   liveStatus: LiveDataStatus;
   liveError: string | null;
   liveErrorCode: string | null;
+  setupOwner: User | null;
   lastSyncedAt: string | null;
   isStale: boolean;
   isRefreshing: boolean;
@@ -80,6 +83,13 @@ export interface LiveFinanceController {
   updateBigTarget: (targetPaise: number) => Promise<ActionResult>;
   addBudget: (category: BudgetCategory, limitPaise: number) => Promise<ActionResult>;
   updateBudgetLimit: (budgetId: string, limitPaise: number) => Promise<ActionResult>;
+  createSavingsGoal: (
+    bucket: 'big' | 'emergency',
+    targetPaise?: number | null,
+  ) => Promise<ActionResult>;
+  completeSetup: (input: SetupInitializeInput, options?: MutationOptions) => Promise<ActionResult>;
+  createPeriod: (periodKey: string, openingBalancePaise: number) => Promise<ActionResult>;
+  closePeriod: (periodId: string) => Promise<ActionResult>;
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<ActionResult>;
   updateProfile: (
     patch: Pick<FinanceState['user'], 'fullName' | 'email' | 'college' | 'course'>,
@@ -90,16 +100,17 @@ export function useLiveFinance(): LiveFinanceController {
   const { pushToast, notify, resetNotifications } = useNotifications();
   const client = useMemo(() => createApiClient(), []);
 
-  const [mode, setModeState] = useState<FinanceMode>('demo');
+  const [mode, setModeState] = useState<FinanceMode>('live');
   const [liveState, setLiveState] = useState<FinanceState | null>(null);
   const [liveStatus, setLiveStatus] = useState<LiveDataStatus>('idle');
   const [liveError, setLiveError] = useState<string | null>(null);
   const [liveErrorCode, setLiveErrorCode] = useState<string | null>(null);
+  const [setupOwner, setSetupOwner] = useState<User | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [isStale, setIsStale] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const modeRef = useRef<FinanceMode>('demo');
+  const modeRef = useRef<FinanceMode>('live');
   const liveStateRef = useRef<FinanceState | null>(null);
   const statusRef = useRef<LiveDataStatus>('idle');
   const staleRef = useRef(false);
@@ -142,9 +153,10 @@ export function useLiveFinance(): LiveFinanceController {
     applyLiveState(null);
     applyStatus('unauthorized');
     applyStale(false);
+    if (aliveRef.current) setSetupOwner(null);
     if (aliveRef.current) {
       setLiveError(
-        'Sign-in is required. Google sign-in arrives in Day 4 — continue in demo mode for now.',
+        'The local Financer owner profile is unavailable. Check that PostgreSQL and the local backend are running, then retry.',
       );
       setLiveErrorCode('UNAUTHENTICATED');
       setIsRefreshing(false);
@@ -173,6 +185,7 @@ export function useLiveFinance(): LiveFinanceController {
         applyLiveState(snapshot);
         applyStatus('ready');
         applyStale(false);
+        setSetupOwner(null);
         setLiveError(null);
         setLiveErrorCode(null);
         setLastSyncedAt(new Date().toISOString());
@@ -188,7 +201,8 @@ export function useLiveFinance(): LiveFinanceController {
           applyLiveState(null);
           applyStatus('empty');
           applyStale(false);
-          setLiveError(error.message);
+          setSetupOwner(error.owner ? mapUser(error.owner).user : null);
+          setLiveError(null);
           setLiveErrorCode('NO_PERIODS');
           return false;
         }
@@ -221,6 +235,14 @@ export function useLiveFinance(): LiveFinanceController {
     [applyLiveState, applyStale, applyStatus, client, handleUnauthorized],
   );
 
+  // Live mode is the default for the completed single-user app: load the
+  // confirmed local PostgreSQL snapshot on first mount.
+  useEffect(() => {
+    if (modeRef.current !== 'live') return;
+    applyStatus('connecting');
+    void runRefresh({ silent: false });
+  }, [applyStatus, runRefresh]);
+
   const refreshLive = useCallback(async (): Promise<boolean> => {
     return runRefresh({
       periodKey: liveStateRef.current?.selectedPeriodId,
@@ -239,6 +261,7 @@ export function useLiveFinance(): LiveFinanceController {
         applyLiveState(null);
         applyStatus('idle');
         applyStale(false);
+        setSetupOwner(null);
         setLiveError(null);
         setLiveErrorCode(null);
         setLastSyncedAt(null);
@@ -250,6 +273,7 @@ export function useLiveFinance(): LiveFinanceController {
       applyLiveState(null);
       applyStatus('connecting');
       applyStale(false);
+      setSetupOwner(null);
       setLiveError(null);
       setLiveErrorCode(null);
       setLastSyncedAt(null);
@@ -915,6 +939,151 @@ export function useLiveFinance(): LiveFinanceController {
     [client, markStaleAfterFailure, refreshAfterWrite, requireLiveState, withInFlight],
   );
 
+  const createPeriod = useCallback(
+    (periodKey: string, openingBalancePaise: number): Promise<ActionResult> => {
+      return withInFlight(`period:create:${periodKey}`, async () => {
+        if (modeRef.current !== 'live') {
+          return { ok: false, error: 'Period management is available in live mode only.' };
+        }
+        try {
+          await client.periods.create({
+            periodKey,
+            openingBalance: paiseToDecimalString(openingBalancePaise),
+          });
+          await runRefresh({ periodKey, silent: false });
+          toastRef.current({
+            tone: 'success',
+            title: 'Financial period opened',
+            message: `${periodKey} was created and is now selected.`,
+          });
+          return { ok: true };
+        } catch (error) {
+          markStaleAfterFailure(error);
+          return errorResult(error);
+        }
+      });
+    },
+    [client, markStaleAfterFailure, runRefresh, withInFlight],
+  );
+
+  const closePeriod = useCallback(
+    (periodId: string): Promise<ActionResult> => {
+      return withInFlight(`period:close:${periodId}`, async () => {
+        const state = requireLiveState();
+        if (!state) return { ok: false, error: 'Live data is not ready yet.' };
+        const period = state.periods.find((item) => item.backendId === periodId);
+        try {
+          await client.periods.close(periodId);
+          await runRefresh({
+            periodKey: liveStateRef.current?.selectedPeriodId,
+            silent: true,
+          });
+          toastRef.current({
+            tone: 'success',
+            title: 'Financial period closed',
+            message: period
+              ? `${period.label} is now closed. Reversals and corrections remain auditable.`
+              : 'The financial period is now closed.',
+          });
+          return { ok: true };
+        } catch (error) {
+          markStaleAfterFailure(error);
+          return errorResult(error);
+        }
+      });
+    },
+    [client, markStaleAfterFailure, requireLiveState, runRefresh, withInFlight],
+  );
+
+  const createSavingsGoal = useCallback(
+    (bucket: 'big' | 'emergency', targetPaise?: number | null): Promise<ActionResult> => {
+      const key = createIdempotencyKey();
+      return withInFlight(`savings:goal:create:${bucket}`, async () => {
+        const state = requireLiveState();
+        if (!state) return { ok: false, error: 'Live data is not ready yet.' };
+        try {
+          const body: { bucket: 'big' | 'emergency'; target?: string } = { bucket };
+          if (targetPaise !== undefined && targetPaise !== null) {
+            body.target = paiseToDecimalString(targetPaise);
+          }
+          await client.savings.createGoal(body, key);
+          await refreshAfterWrite();
+          toastRef.current({
+            tone: 'success',
+            title: bucket === 'big' ? 'Big Savings enabled' : 'Emergency Fund enabled',
+            message:
+              bucket === 'big'
+                ? 'Set or edit a target whenever you are ready.'
+                : 'Your no-target emergency cushion is ready for contributions.',
+          });
+          return { ok: true };
+        } catch (error) {
+          markStaleAfterFailure(error);
+          const result = errorResult(error);
+          toastRef.current({
+            tone: 'error',
+            title: 'Savings goal not created',
+            message: result.error ?? 'That savings goal could not be created.',
+          });
+          return result;
+        }
+      });
+    },
+    [client, markStaleAfterFailure, refreshAfterWrite, requireLiveState, withInFlight],
+  );
+
+  const completeSetup = useCallback(
+    (input: SetupInitializeInput, options?: MutationOptions): Promise<ActionResult> => {
+      const key = options?.idempotencyKey ?? createIdempotencyKey();
+      return withInFlight(`setup:${key}`, async () => {
+        if (modeRef.current !== 'live') {
+          return { ok: false, error: 'First-use setup is available in live mode only.' };
+        }
+        try {
+          const savingsGoals: Record<string, unknown> = {};
+          if (input.bigSavingsTargetPaise !== null) {
+            savingsGoals.bigTarget = paiseToDecimalString(input.bigSavingsTargetPaise);
+          }
+          if (input.emergencyFund) savingsGoals.emergencyFund = true;
+          const body: Record<string, unknown> = {
+            periodKey: input.periodKey,
+            openingBalance: paiseToDecimalString(input.openingBalancePaise),
+            budgets: input.budgets.map((budget) => ({
+              category: budget.category,
+              limit: paiseToDecimalString(budget.limitPaise),
+            })),
+            savingsGoals,
+            wishlist: input.wishlist.map((item) => ({
+              name: item.name,
+              price: paiseToDecimalString(item.pricePaise),
+              ...(item.productUrl ? { productUrl: item.productUrl } : {}),
+              artwork: item.artwork,
+            })),
+          };
+          await client.setup.initialize(body, key);
+          const refreshed = await runRefresh({ periodKey: input.periodKey, silent: false });
+          if (!refreshed) {
+            return {
+              ok: false,
+              error:
+                'Your workspace was created, but the dashboard could not be loaded. Retry to refresh.',
+            };
+          }
+          toastRef.current({
+            tone: 'success',
+            title: 'Workspace ready',
+            message: 'Your opening period is set up. You can start tracking now.',
+          });
+          return { ok: true };
+        } catch (error) {
+          markStaleAfterFailure(error);
+          return errorResult(error);
+        }
+      });
+    },
+    [client, markStaleAfterFailure, runRefresh, withInFlight],
+  );
+
   const updatePreferences = useCallback(
     (patch: Partial<UserPreferences>): Promise<ActionResult> => {
       return withInFlight(`me:preferences:${JSON.stringify(patch)}`, async () => {
@@ -1002,6 +1171,7 @@ export function useLiveFinance(): LiveFinanceController {
     liveStatus,
     liveError,
     liveErrorCode,
+    setupOwner,
     lastSyncedAt,
     isStale,
     isRefreshing,
@@ -1020,6 +1190,10 @@ export function useLiveFinance(): LiveFinanceController {
     updateBigTarget,
     addBudget,
     updateBudgetLimit,
+    createSavingsGoal,
+    completeSetup,
+    createPeriod,
+    closePeriod,
     updatePreferences,
     updateProfile,
   };

@@ -25,12 +25,12 @@ describe('describeApiError', () => {
     expect(described.retryable).toBe(false);
   });
 
-  it('maps 401 to the Day 4 sign-in message', () => {
+  it('maps 401 to the local owner availability message', () => {
     const described = describeApiError(
       new ApiError({ kind: 'http', status: 401, code: 'UNAUTHENTICATED', message: 'Sign in.' }),
     );
-    expect(described.message).toContain('Sign-in is required');
-    expect(described.retryable).toBe(false);
+    expect(described.message).toContain('local Financer owner profile');
+    expect(described.retryable).toBe(true);
   });
 
   it('keeps domain 404/409 messages and marks retryable idempotency conflict', () => {
